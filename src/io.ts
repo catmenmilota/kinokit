@@ -76,11 +76,30 @@ function researchText(value: unknown): string {
   if (typeof value !== 'string') return '';
   if (!/<(?:html|body|p|div|span|br)\b/i.test(value)) return value;
   const normalized = value.replace(/<(?:style|script)\b[^>]*>[\s\S]*?<\/(?:style|script)>/gi,'')
-    .replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, '\n');
+    .replace(/<br\s*\/?\s*>/gi, '\n').replace(/<(?:p|div|li|h[1-6])\b[^>]*>/gi, '\n')
+    .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, '\n');
   const markup = /<html\b/i.test(normalized) ? normalized : `<html><body>${normalized}</body></html>`;
-  const doc = new DOMParser({ onError: () => {} }).parseFromString(markup, 'text/html');
-  const body = doc.getElementsByTagName('body')[0];
-  return (body?.textContent ?? doc.documentElement?.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+  let text: string;
+  if (typeof globalThis.DOMParser === 'function') {
+    // Qt stores HTML, including optional/unclosed tags. Browser HTML recovery is
+    // required here; the screenplay itself continues to use strict XML parsing.
+    const doc = new globalThis.DOMParser().parseFromString(markup, 'text/html');
+    doc.querySelectorAll('script,style').forEach(node => node.remove());
+    text = doc.body.textContent ?? '';
+  } else {
+    const parser = new DOMParser({ onError: () => {} });
+    try {
+      const doc = parser.parseFromString(markup, 'text/html');
+      text = doc.getElementsByTagName('body')[0]?.textContent ?? doc.documentElement?.textContent ?? '';
+    } catch {
+      // Non-browser import tools have no HTML recovery parser. Preserve readable
+      // content and decode HTML entities using a balanced text-only document.
+      const plain = normalized.replace(/<[^>]*>/g, '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const doc = parser.parseFromString(`<html><body><div>${plain}</div></body></html>`, 'text/html');
+      text = doc.getElementsByTagName('body')[0]?.textContent ?? plain;
+    }
+  }
+  return text.replace(/\n{3,}/g, '\n\n').trim();
 }
 export function projectFromKitDatabase(db: Database): Project {
   const tables = new Set(query(db, "SELECT name FROM sqlite_master WHERE type='table'").map(r => r.name));
