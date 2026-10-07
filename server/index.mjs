@@ -3,6 +3,7 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createAuth } from './auth.mjs';
+import { assertRequestOrigin } from './requestOrigin.mjs';
 
 const directory = resolve(process.env.KINOKIT_DATA_DIR || '/data');
 const port = Number(process.env.PORT || 8787);
@@ -136,13 +137,7 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 const auth = await createAuth(directory, saveJson);
 const server = createServer(async (req, res) => {
   try {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
-      const protocol = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
-      const host = req.headers['x-forwarded-host'] || req.headers.host;
-      let expected;
-      try { expected = new URL(`${protocol}://${host}`).origin; } catch { throw problem(403, 'Недопустимый источник запроса.'); }
-      if (req.headers.origin !== expected) throw problem(403, 'Недопустимый источник запроса.');
-    }
+    assertRequestOrigin(req);
     const path = new URL(req.url, 'http://localhost').pathname;
     const authRoute = /^\/api\/auth\/(register|login|me|logout|invitations(?:\/[a-f0-9]{32})?)$/.exec(path);
     if (authRoute) {

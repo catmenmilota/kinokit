@@ -2,6 +2,7 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } fr
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { secureRequest } from './requestOrigin.mjs';
 
 const scrypt = promisify(scryptCallback);
 const lifetime = 14 * 24 * 60 * 60 * 1000;
@@ -50,7 +51,7 @@ export async function createAuth(directory, saveJson) {
     return match?.[1];
   }
   function cookie(req, res, value, age) {
-    const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
+    const secure = secureRequest(req);
     res.setHeader('Set-Cookie', `kinokit_session=${value}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=${age}${secure ? '; Secure' : ''}`);
   }
   async function session(req) {
