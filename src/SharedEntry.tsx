@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
 import App from './App';
 import AccountPanel from './AccountPanel';
-import { fetchShared, type Access, type Snapshot } from './sharing';
+import { fetchShared, SHARE_SCOPES, type ShareScope, type Access, type Snapshot } from './sharing';
 import { downloadProject } from './io';
+import SharedView from './sharedViews';
+import {usePresence,type PresencePeer} from './presence';
+import PresenceBar from './PresenceBar';
 import './sharing.css';
 
 function Reader({initial,access}:{initial:Snapshot;access:Access}) {
   const [snapshot,setSnapshot]=useState(initial); const [error,setError]=useState('');
+  const [scope,setScope]=useState<ShareScope>(initial.scopes?.[0]??'script');const [blockId,setBlockId]=useState<string>();
+  const allowed=snapshot.scopes??Object.keys(SHARE_SCOPES) as ShareScope[];
+  const currentScope=allowed.includes(scope)?scope:allowed[0];
+  const presence=usePresence(snapshot.permission==='view'?access:undefined,{tab:currentScope,blockId:currentScope==='script'?blockId:undefined});
+  const follow=(peer:PresencePeer)=>{if(!allowed.includes(peer.tab as ShareScope))return;setScope(peer.tab as ShareScope);if(peer.blockId){setBlockId(peer.blockId);setTimeout(()=>document.getElementById(`reader-block-${peer.blockId}`)?.scrollIntoView({block:'center',behavior:'smooth'}),100);}};
   useEffect(()=>{let alive=true;const timer=setInterval(()=>{void fetchShared(access).then(next=>{if(alive){setSnapshot(next);setError('');}}).catch(e=>{if(alive)setError(`Нет обновлений: ${e.message}`);});},2500);return()=>{alive=false;clearInterval(timer);};},[access]);
   const p=snapshot.project;
-  return <main className="shared-reader"><header><h1>{p.title}</h1><p>Просмотр · версия {snapshot.revision}</p><button onClick={()=>downloadProject(p)}>Скачать проект</button><a href={location.pathname}>Мои проекты</a>{error&&<p role="status">{error}</p>}</header><article className={`screenplay continuous ${p.strictFormatting?'strict-format':''}`} data-text-align={p.scriptAlignment??'left'}><div className="script-document">{p.blocks.map(block=><p key={block.id} className={`type-${block.type}`}>{(block.runs??[{text:block.text}]).map((run,i)=><span key={i} style={p.strictFormatting?undefined:{fontWeight:run.bold?'bold':undefined,fontStyle:run.italic?'italic':undefined,textDecoration:run.underline?'underline':undefined,background:run.highlight?'#49c5d655':undefined}}>{run.text}</span>)}</p>)}</div></article></main>;
+  if(snapshot.permission!=='view')return <App initialShared={{access,snapshot}}/>;
+  return <main className="shared-reader"><header><h1>{p.title}</h1><p>Общий проект · Только чтение · версия {snapshot.revision}</p>{!snapshot.scopes&&<button onClick={()=>downloadProject(p)}>Скачать проект</button>}<a href={location.pathname}>Мои проекты</a><PresenceBar peers={presence.peers} onFollow={follow} name={presence.name} onNameChange={presence.setName}/>{presence.error&&<small role="status">Участники временно недоступны: {presence.error}</small>}<nav className="shared-tabs" aria-label="Доступные разделы">{allowed.map(key=><button key={key} aria-current={currentScope===key?'page':undefined} onClick={()=>{setScope(key);setBlockId(undefined);}}>{SHARE_SCOPES[key]}</button>)}</nav>{error&&<p role="status">{error}</p>}</header><SharedView snapshot={snapshot} scope={currentScope} onBlock={setBlockId} peers={presence.peers}/></main>;
 }
 export default function SharedEntry({access}:{access:Access}) {
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);const [error,setError]=useState('');

@@ -1,0 +1,41 @@
+@media screen {
+  :root[data-preset=kit-scenarist] {
+    --accent:#83b9ff;--accent-fill:#347ed5;--accent-text:#fff;
+    --accent-soft:#243e61;--focus-ring:#93c5fd;
+  }
+  :root[data-preset=kit-scenarist][data-theme=dark] {
+    --surface-base:#252728;--surface-sidebar:#303234;--surface-panel:#3a3c3e;
+    --surface-input:#292b2d;--surface-hover:#45484b;--border-color:#73777b;
+    --border-subtle:#505458;--text-primary:#f4f4f4;--text-muted:#c7c9cb;
+  }
+  :root[data-preset=kit-scenarist] .app :is(.main,.topbar,.sidebar,.inspector,.toolbar,.statusbar) {
+    background:var(--surface-base);color:var(--text-primary);
+  }
+  :root[data-preset=kit-scenarist] .app :is(.topbar,.sidebar,.inspector) {background:var(--surface-sidebar)}
+  :root[data-preset=kit-scenarist] .app :is(nav button.current,.scene.selected,.quick-types .current) {
+    background:var(--accent-fill);color:#fff;border-color:var(--accent);
+  }
+  :root[data-preset=kit-scenarist][data-theme=dark] .app .screenplay {
+    background:#393b3d;color:#f4f4f4;box-shadow:0 0 0 1px #676b70;
+  }
+  :root[data-preset=kit-scenarist][data-theme=dark] .script-document p.type-participants {color:#d2d8e0}
+  .app[data-density=compact] .sidebar nav button {padding-block:5px}
+  .app[data-density=compact] .editor-heading {min-height:64px;padding-block:12px}
+  .app[data-density=compact] :is(.dev-sheet,.sharing-card,.character-card) {padding:14px}
+  .scene-preview {display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;color:var(--text-muted);font-size:10px;line-height:1.5;margin-top:5px;white-space:normal}
+  .app[data-highlight-blocks=true] .script-document p {outline:1px dashed #748b9a55;outline-offset:3px}
+  .script-document p.writer-active-block {background:#49c5d620;outline:1px solid #2393a766;outline-offset:3px}
+  .script-document p[data-writer-number] {position:relative}
+  .script-document p[data-writer-number]::after {content:attr(data-writer-number);position:absolute;right:calc(100% + 18px);top:0;font:10px/1.7 system-ui;color:#57717d}
+  :root[data-preset=kit-scenarist][data-theme=dark] .script-document p[data-writer-number]::after {color:#bfc9d2}
+  .collaborator-cursor {position:relative;border-left:2px solid var(--peer-color);margin-left:-1px;pointer-events:none}
+  .collaborator-cursor>span {position:absolute;bottom:100%;left:-2px;background:#fff;color:#132432;border:1px solid var(--peer-color);border-top:3px solid var(--peer-color);border-radius:4px 4px 4px 0;padding:2px 5px;font:10px/1.4 system-ui;white-space:nowrap;z-index:4;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+  .collaborator-selection {background:color-mix(in srgb,var(--peer-color) 25%,transparent)}
+  .presence-error {margin:4px 24px;color:var(--warning);font-size:11px}
+}
+@media print {
+  .collaborator-cursor {display:none!important}
+  .collaborator-selection {background:transparent!important}
+  .script-document p.writer-active-block {background:transparent!important;outline:none!important}
+  .script-document p[data-writer-number]::after {display:none!important}
+}

@@ -12,6 +12,8 @@ import { DEFAULT_BLOCK_STYLES, getDevelopment, getSuggestions, parsedSceneLocati
 import { ordinaryTextEditing } from './editorFlowUX';
 import { screenplayPages, refreshScreenplayPages } from './screenplayPages';
 import { captureEditorSelection, restoreEditorSelection } from './editorSelection';
+import { getPreferences, usePreferences } from './preferences';
+import type { PresencePeer } from './presence';
 import './screenplay.css';
 import './print-title.css';
 import './review.css';
@@ -19,6 +21,13 @@ import './pages.css';
 import './split-editor.css';
 
 const reviewKey = new PluginKey<DecorationSet>('screenplayComments');
+const presenceKey = new PluginKey<DecorationSet>('screenplayPresence');
+const presenceHighlights = Extension.create({name:'presenceHighlights',addProseMirrorPlugins(){return [new Plugin<DecorationSet>({
+  key:presenceKey,state:{init:()=>DecorationSet.empty,apply(tr,previous){
+    const markers=tr.getMeta(presenceKey) as Decoration[]|undefined;
+    return markers?DecorationSet.create(tr.doc,markers):previous.map(tr.mapping,tr.doc);
+  }},props:{decorations:state=>presenceKey.getState(state)},
+})];}});
 const commentHighlights = Extension.create({name:'commentHighlights',addProseMirrorPlugins(){return [new Plugin<DecorationSet>({
   key:reviewKey,
   state:{init:()=>DecorationSet.empty,apply(tr,previous){
@@ -59,8 +68,9 @@ const flow = Extension.create({name:'screenplayFlow',priority:1000,addKeyboardSh
         else if(text.startsWith('(')&&text.endsWith(')'))kind='parenthetical';
         else if(text&&text.length<=60&&text===text.toLocaleUpperCase('ru')&&/^[\p{L}\s.’'()-]+$/u.test(text))kind='character';
       }
-      return this.editor.chain().updateAttributes('paragraph',{kind}).splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:NEXT_BLOCK_TYPE[kind]??'action',note:'',marker:''}).unsetAllMarks().run();},
-    Tab:()=>cycle(1),'Shift-Tab':()=>cycle(-1),
+      const transition=getPreferences().transitions[kind];
+      return this.editor.chain().updateAttributes('paragraph',{kind}).splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:(text?transition.enter:transition.emptyEnter)??NEXT_BLOCK_TYPE[kind]??'action',note:'',marker:''}).unsetAllMarks().run();},
+    Tab:()=>{const {$from}=this.editor.state.selection;const kind=$from.parent.attrs.kind as BlockType;const rule=getPreferences().transitions[kind];return this.editor.commands.updateAttributes('paragraph',{kind:$from.parent.textContent.trim()?rule.tab:rule.emptyTab});},'Shift-Tab':()=>cycle(-1),
   };
   types.forEach((kind,index)=>{if(index<10)shortcuts[`Alt-${index}`]=()=>this.editor.commands.updateAttributes('paragraph',{kind});});
   return shortcuts;
@@ -82,9 +92,13 @@ function blocksOf(editor:Editor):ScriptBlock[] { const document=editor.getJSON()
     ...(node.attrs?.note?{note:node.attrs.note}:{}),...(node.attrs?.marker?{marker:node.attrs.marker}:{})};
 }); }
 type Suggestion = {items:string[];index:number;from:number;to:number;x:number;y:number};
-export default function ScreenplayEditor({project,onChange,active,onActive,zen,onZen}: {
+export default function ScreenplayEditor({project,onChange,active,onActive,zen,onZen,participants=[],onCursor}: {
   project:Project;onChange:(project:Project)=>void;active:string;onActive:(id:string)=>void;zen:boolean;onZen:()=>void;
+  participants?:PresencePeer[];onCursor?:(cursor:{blockId:string;from:number;to:number})=>void;
 }) {
+  const [preferences]=usePreferences();
+  const cursorRef=useRef(onCursor);cursorRef.current=onCursor;
+  const reportCursor=(editor:Editor)=>{const {$from,$to}=editor.state.selection;cursorRef.current?.({blockId:$from.parent.attrs.id,from:$from.parentOffset,to:$from.sameParent($to)?$to.parentOffset:$from.parentOffset});};
   const latest=useRef({project,onChange,onActive});latest.current={project,onChange,onActive};
   const [tick,setTick]=useState(0);const [split,setSplit]=useState(false);const [formatOpen,setFormatOpen]=useState(false);
   const [inspectorOpen,setInspectorOpen]=useState(false);const [fit,setFit]=useState(true);const [scale,setScale]=useState(1);
@@ -136,13 +150,13 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         token=before.replace(/^(?:ИНТ\.?\/НАТ\.?|ИНТ\.?|НАТ\.?|INT\.?|EXT\.?)\s+/iu,'');
         pool=[...getDevelopment(project).locations.map(l=>l.name),...getScenes(project.blocks).filter(s=>s.id!==$from.parent.attrs.id).map(s=>parsedSceneLocation(s.title))];
       }else{token=before;pool=dictionaries.scenePlaces;}
-    }else if(kind==='character'||kind==='participants'){
+    }else if((kind==='character'||kind==='participants')&&getPreferences().autocompleteCharacters){
       token=before.split(/[,]/).at(-1)?.trimStart()??before;
       pool=[...project.characters.map(c=>c.name),...project.blocks.filter(b=>b.type==='character').map(b=>b.text)];
       if(before.includes('(')){token=before.slice(before.lastIndexOf('('));pool=dictionaries.characterStates;}
     }else if(kind==='parenthetical'){token=before;pool=dictionaries.characterStates;}
     else if(kind==='transition'){token=before;pool=dictionaries.transitions;}
-    if(!token.trim()){setSuggestion(null);return;}
+    if(!token.trim()&&!(kind==='character'&&getPreferences().autocompleteCharacters&&getPreferences().emptyCharacterSuggestions)){setSuggestion(null);return;}
     const items=[...new Set(pool)].filter(s=>s.toLocaleLowerCase().startsWith(token.toLocaleLowerCase())&&s.toLocaleLowerCase()!==token.toLocaleLowerCase()).slice(0,8);
     if(!items.length){setSuggestion(null);return;}
     const coords=editor.view.coordsAtPos($from.pos);
@@ -155,7 +169,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     target.view.updateState(EditorState.create({schema:target.schema,doc,plugins:target.state.plugins,selection:TextSelection.create(doc,selection.anchor,selection.head)}));
   };
   const options=(side:'left'|'right'):UseEditorOptions=>({
-    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,ordinaryTextEditing,Highlight,commentHighlights,screenplayPages],
+    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,ordinaryTextEditing,Highlight,commentHighlights,presenceHighlights,screenplayPages],
     content:documentOf(project.blocks),
     editorProps:{attributes:{class:'script-document',role:'textbox','aria-label':side==='left'?'Сценарий — левая панель':'Сценарий — правая панель','aria-multiline':'true',lang:'ru'},
       handleKeyDown:(view,event)=>{
@@ -166,6 +180,9 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
           const source=editors.current[side];if(source)return acceptSuggestion(source,suggestion.index);
         }
         if(latest.current.project.strictFormatting!==false&&(event.ctrlKey||event.metaKey)&&['b','i','u'].includes(event.key.toLowerCase()))return true;
+        if(event.key==='('&&!event.ctrlKey&&!event.metaKey&&getPreferences().autoParenthetical&&view.state.selection.$from.parent.attrs.kind==='dialogue'&&!view.state.selection.$from.parent.textContent){
+          const source=editors.current[side];if(source)return source.chain().updateAttributes('paragraph',{kind:'parenthetical'}).insertContent({type:'text',text:'('}).run();
+        }
         return false;
       }},
     onUpdate:({editor})=>{
@@ -175,15 +192,38 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       latest.current={...latest.current,project:next};
       const peer=editors.current[side==='left'?'right':'left'];
       if(peer&&!peer.isDestroyed){syncing.current=true;try{syncDocument(peer,editor.getJSON());}finally{syncing.current=false;}}
-      onChange(next);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);
+      onChange(next);reportCursor(editor);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);
     },
-    onFocus:({editor})=>{if(syncing.current)return;activeSide.current=side;setActivePane(side);const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);refreshSuggestion(editor);},
-    onSelectionUpdate:({editor})=>{if(syncing.current||activeSide.current!==side)return;const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
+    onFocus:({editor})=>{if(syncing.current)return;activeSide.current=side;setActivePane(side);const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);reportCursor(editor);captureCommentTarget(editor);refreshSuggestion(editor);},
+    onSelectionUpdate:({editor})=>{if(syncing.current||activeSide.current!==side)return;const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);reportCursor(editor);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
     onBlur:()=>setSuggestion(null),
   });
   const leftEditor=useEditor(options('left'));const rightEditor=useEditor(options('right'));
   editors.current={left:leftEditor,right:rightEditor};
   const editor=split&&activePane==='right'?rightEditor:leftEditor;
+  useEffect(()=>{
+    for(const target of [leftEditor,rightEditor]){
+      if(!target||target.isDestroyed)continue;
+      const markers:Decoration[]=[];let sceneNumber=0;let dialogueNumber=0;
+      target.state.doc.descendants((node,pos)=>{
+        if(!node.isTextblock)return;
+        if(node.attrs.kind==='scene')sceneNumber++;
+        if(node.attrs.kind==='dialogue')dialogueNumber++;
+        const attrs:Record<string,string>={};
+        if(preferences.highlightActiveLine&&node.attrs.id===active)attrs.class='writer-active-block';
+        if(preferences.showSceneNumbers&&node.attrs.kind==='scene')attrs['data-writer-number']=String(sceneNumber);
+        if(preferences.showDialogueNumbers&&node.attrs.kind==='dialogue')attrs['data-writer-number']=String(dialogueNumber);
+        if(Object.keys(attrs).length)markers.push(Decoration.node(pos,pos+node.nodeSize,attrs));
+        for(const peer of participants.filter(item=>item.tab==='script'&&item.blockId===node.attrs.id)){
+          const start=pos+1+Math.min(Math.max(0,peer.from??0),node.content.size);
+          const end=pos+1+Math.min(Math.max(0,peer.to??peer.from??0),node.content.size);
+          if(end>start)markers.push(Decoration.inline(start,end,{class:'collaborator-selection',style:`--peer-color:${peer.color}`}));
+          markers.push(Decoration.widget(start,()=>{const cursor=document.createElement('span');cursor.className='collaborator-cursor';cursor.style.setProperty('--peer-color',peer.color);cursor.contentEditable='false';const label=document.createElement('span');label.textContent=peer.name;cursor.append(label);return cursor;},{key:peer.sessionId,side:1}));
+        }
+      });
+      target.view.dispatch(target.state.tr.setMeta(presenceKey,markers));
+    }
+  },[leftEditor,rightEditor,participants,preferences,active,tick,project.blocks]);
   const toggleSplit=()=>{
     if(split&&activeSide.current==='right'&&leftEditor&&rightEditor){
       const snapshot=captureEditorSelection(rightEditor.state.doc,rightEditor.state.selection);

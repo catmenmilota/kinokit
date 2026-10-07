@@ -3,8 +3,10 @@ import { mergeProjects } from './projectMerge';
 
 export type Permission = 'owner'|'edit'|'view';
 export interface Access { roomId: string; token?: string }
-export interface Snapshot { roomId: string; revision: number; project: Project; permission: Permission }
-export interface SharedLink { linkId: string; permission: 'view'|'edit'; createdAt: string; url?: string }
+export const SHARE_SCOPES = {script:'Сценарий',development:'Разработка',director:'Режиссёрский сценарий',schedule:'КПП и вызывные',production:'Съёмочные ресурсы',budget:'Смета',notes:'Заметки',tasks:'Задачи',statistics:'Статистика'} as const;
+export type ShareScope = keyof typeof SHARE_SCOPES;
+export interface Snapshot { roomId: string; revision: number; project: Project; permission: Permission; scopes?: ShareScope[] }
+export interface SharedLink { linkId: string; permission: 'view'|'edit'; createdAt: string; url?: string; scopes?: ShareScope[]; name?: string }
 export interface Member { accountId: string; email: string; name: string; permission: 'view'|'edit' }
 export class SharingError extends Error {
   constructor(message: string, public status: number, public snapshot?: Snapshot) { super(message); }
@@ -21,6 +23,7 @@ export async function sharingRequest<T>(path: string, access?: Access, method='G
 }
 export function parseSnapshot(value: Snapshot): Snapshot {
   if (!value || !Number.isSafeInteger(value.revision) || value.revision<1 || !['owner','edit','view'].includes(value.permission)) throw new Error('Некорректная версия совместного проекта.');
+  if(value.scopes!==undefined&&(!Array.isArray(value.scopes)||!value.scopes.length||value.scopes.some(scope=>!Object.hasOwn(SHARE_SCOPES,scope))||value.permission!=='view'))throw new Error('Некорректные права общего проекта.');
   return {...value,project:validateProject(value.project)};
 }
 export const roomPath=(access: Access)=>`/rooms/${encodeURIComponent(access.roomId)}`;

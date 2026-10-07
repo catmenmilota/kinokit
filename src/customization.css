@@ -1,0 +1,17 @@
+.preferences-panel { margin-bottom: 18px; }
+.preferences-fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit,minmax(210px,1fr)); margin-top: 20px; }
+.preferences-fields .dev-caption { grid-column: 1 / -1; }
+.preferences-table-wrap { overflow: auto; margin: 16px 0; }
+.preferences-table { width: 100%; border-collapse: collapse; min-width: 660px; font-size: 12px; }
+.preferences-table th,.preferences-table td { padding: 10px; border-bottom: 1px solid var(--border-color); text-align: left; }
+.preferences-table select { width: 100%; min-width: 120px; }
+.writer-issues { max-height: 320px; overflow: auto; padding-left: 22px; }
+.writer-issues li { margin: 12px 0; }
+.writer-issues span,.writer-issues small { display: block; overflow-wrap: anywhere; }
+.writer-issues span { margin: 4px 0; }
+.writer-tools progress { width: 100%; accent-color: var(--accent, #49c5d6); }
+.typography-preview { max-height: 320px; overflow: auto; margin: 16px 0; }
+.typography-preview > div { padding: 12px 0; border-bottom: 1px solid var(--border-color); }
+.typography-preview del,.typography-preview ins { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.typography-preview del { opacity: .75; text-decoration: none; }
+.typography-preview ins { margin-top: 8px; text-decoration: none; font-weight: 600; }

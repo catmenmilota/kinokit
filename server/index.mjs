@@ -4,11 +4,13 @@ import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { createAuth } from './auth.mjs';
 import { assertRequestOrigin } from './requestOrigin.mjs';
+import { createPresence, linkOptions, projectForAccess } from './sharedAccess.mjs';
 
 const directory = resolve(process.env.KINOKIT_DATA_DIR || '/data');
 const port = Number(process.env.PORT || 8787);
 const maxBody = 16 * 1024 * 1024;
 const queues = new Map();
+const presence = createPresence();
 const blockTypes = new Set(['scene', 'action', 'character', 'dialogue', 'lyrics', 'parenthetical', 'title', 'transition', 'participants', 'note', 'textnote']);
 const id = () => randomBytes(16).toString('hex');
 const token = () => randomBytes(32).toString('base64url');
@@ -84,23 +86,23 @@ async function serial(roomId, action) {
 async function permission(req, room) {
   if (!req.headers.authorization) {
     const account = await auth.account(req);
-    if (account && account.id === room.ownerAccountId) return 'owner';
+    if (account && account.id === room.ownerAccountId) return { permission: 'owner', credential: account.id };
     const member = account && (room.members || []).find(item => item.accountId === account.id);
-    if (member) return member.permission;
+    if (member) return { permission: member.permission, credential: account.id };
     throw problem(401, 'Для доступа нужна действующая ссылка или разрешённая учётная запись.');
   }
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
   if (!match) throw problem(401, 'Для доступа нужна действующая ссылка.');
   const candidate = Buffer.from(hash(match[1]), 'hex');
   const matches = stored => timingSafeEqual(candidate, Buffer.from(stored, 'hex'));
-  if (matches(room.ownerHash)) return 'owner';
+  if (matches(room.ownerHash)) return { permission: 'owner', credential: room.ownerHash };
   const link = room.links.find(item => matches(item.tokenHash));
   if (!link) throw problem(401, 'Ссылка недействительна или отозвана.');
-  return link.permission;
+  return { permission: link.permission, scopes: link.permission === 'view' ? link.scopes : undefined, credential: link.linkId };
 }
 
-const snapshot = (room, access) => ({ roomId: room.roomId, revision: room.revision, project: room.project, permission: access });
-const publicLink = ({ linkId, permission: access, createdAt }) => ({ linkId, permission: access, createdAt });
+const snapshot = (room, access) => ({ roomId: room.roomId, revision: room.revision, project: projectForAccess(room.project, access.scopes), permission: access.permission, ...(access.scopes ? { scopes: access.scopes } : {}) });
+const publicLink = ({ linkId, permission: access, createdAt, name, scopes }) => ({ linkId, permission: access, createdAt, ...(name ? { name } : {}), ...(scopes ? { scopes } : {}) });
 
 function body(req) {
   return new Promise((resolveBody, reject) => {
@@ -153,10 +155,10 @@ const server = createServer(async (req, res) => {
       const account = await auth.account(req);
       const room = { version: 1, roomId: id(), ownerHash: hash(ownerToken), ownerAccountId: account?.id || null, revision: 1, project, links: [], members: [] };
       await saveRoom(room);
-      send(res, 201, { ...snapshot(room, 'owner'), ownerToken });
+      send(res, 201, { ...snapshot(room, { permission: 'owner' }), ownerToken });
       return;
     }
-    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members)(?:\/([a-f0-9]{32}))?)?$/.exec(path);
+    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members|presence)(?:\/([A-Za-z0-9_-]{8,80}))?)?$/.exec(path);
     if (!route) throw problem(404, 'Адрес не найден.');
     const [, roomId, collection, linkId] = route;
     // Read mutation bodies before holding the room queue, so slow uploads do not block other clients.
@@ -164,9 +166,17 @@ const server = createServer(async (req, res) => {
     await serial(roomId, async () => {
       const room = await readRoom(roomId);
       const access = await permission(req, room);
+      if (collection === 'presence') {
+        if (!linkId && req.method === 'GET') { send(res, 200, { peers: presence.list(room, access.scopes) }); return; }
+        if (!linkId && req.method === 'POST') {
+          presence.update(room, access, await auth.account(req), data);
+          send(res, 200, { peers: presence.list(room, access.scopes) }); return;
+        }
+        if (linkId && req.method === 'DELETE') { presence.remove(roomId, linkId, access); send(res, 204); return; }
+      }
       if (!collection && req.method === 'GET') { send(res, 200, snapshot(room, access)); return; }
       if (!collection && req.method === 'PUT') {
-        if (access === 'view') throw problem(403, 'Эта ссылка позволяет только просмотр.');
+        if (access.permission === 'view') throw problem(403, 'Эта ссылка позволяет только просмотр.');
         if (!Number.isSafeInteger(data?.revision) || data.revision < 1) throw problem(400, 'Некорректная версия проекта.');
         if (data.revision !== room.revision) { send(res, 409, { ...snapshot(room, access), error: 'Проект уже изменён другим участником.' }); return; }
         const project = validateProject(data.project);
@@ -178,7 +188,7 @@ const server = createServer(async (req, res) => {
         return;
       }
       if (collection === 'members') {
-        if (access !== 'owner') throw problem(403, 'Управлять участниками может только владелец.');
+        if (access.permission !== 'owner') throw problem(403, 'Управлять участниками может только владелец.');
         room.members ||= [];
         if (!linkId && req.method === 'GET') { send(res, 200, { members: room.members }); return; }
         if (!linkId && req.method === 'POST') {
@@ -202,13 +212,13 @@ const server = createServer(async (req, res) => {
         }
       }
       if (collection === 'links') {
-        if (access !== 'owner') throw problem(403, 'Управлять ссылками может только владелец.');
+        if (access.permission !== 'owner') throw problem(403, 'Управлять ссылками может только владелец.');
         if (!linkId && req.method === 'GET') { send(res, 200, { links: room.links.map(publicLink) }); return; }
         if (!linkId && req.method === 'POST') {
           if (!['view', 'edit'].includes(data?.permission)) throw problem(400, 'Выберите просмотр или редактирование.');
           if (room.links.length >= 256) throw problem(400, 'Слишком много ссылок. Отзовите неиспользуемые.');
           const capability = token();
-          const link = { linkId: id(), permission: data.permission, createdAt: new Date().toISOString(), tokenHash: hash(capability) };
+          const link = { linkId: id(), permission: data.permission, createdAt: new Date().toISOString(), tokenHash: hash(capability), ...linkOptions(data) };
           room.links.push(link);
           await saveRoom(room);
           send(res, 201, { ...publicLink(link), token: capability });
