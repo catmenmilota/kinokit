@@ -16,6 +16,7 @@ import { getDirectorStatistics } from './director';
 import './App.css';
 import './screenplay.css';
 import './theme.css';
+import './ui.css';
 
 type Tab = 'home'|'projects'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
