@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Project } from './domain';
 import BudgetPanel from './BudgetPanel';
 import { formatDirectorDuration, getShotSourceStatus } from './director';
@@ -14,7 +14,7 @@ import {
 } from './production';
 
 export interface ProductionPanelProps {
-  project: Project; onChange: (next: Project) => void; mode: 'schedule' | 'calls';
+  project: Project; onChange: (next: Project) => void; mode: 'schedule' | 'calls'; initialDayId?: string;
 }
 const uid = () => crypto.randomUUID();
 const money = (value: number) => `${value.toLocaleString('ru-RU')} ₽`;
@@ -27,8 +27,9 @@ const th: CSSProperties = { textAlign: 'left', fontSize: 12, fontWeight: 500, op
 const td: CSSProperties = { padding: '6px', verticalAlign: 'top' };
 const label: CSSProperties = { display: 'grid', gap: 6, fontSize: 12 };
 
-export function ProductionPanel({ project, onChange, mode }: ProductionPanelProps) {
-  const [selectedId, setSelectedId] = useState('');
+export function ProductionPanel({ project, onChange, mode, initialDayId = '' }: ProductionPanelProps) {
+  const [selectedId, setSelectedId] = useState(initialDayId);
+  useEffect(()=>{setSelectedId(initialDayId);},[initialDayId,project.id]);
   const [section, setSection] = useState<'days' | 'shots' | 'budget' | 'roster' | 'crew' | 'equipment' | 'locations'>('days');
   const [pickerDayId, setPickerDayId] = useState('');
   const [shotScene, setShotScene] = useState('all');

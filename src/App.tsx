@@ -8,6 +8,7 @@ import ScreenplayEditor from './ScreenplayEditor';
 import DirectorPanel from './DirectorPanel';
 import StatisticsPanel from './StatisticsPanel';
 import BudgetPanel from './BudgetPanel';
+import PlanningPanel from './PlanningPanel';
 
 import { getDirectorStatistics } from './director';
 
@@ -15,9 +16,11 @@ import './App.css';
 import './screenplay.css';
 import './theme.css';
 
-type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|DevelopmentMode;
+type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
   {key:'home',label:'Начало',icon:'⌂',group:'ПРОЕКТ'},
+  {key:'notes',label:'Заметки',icon:'✎',group:'ПРОЕКТ'},
+  {key:'tasks',label:'Задачи',icon:'☷',group:'ПРОЕКТ'},
   {key:'development',label:'Разработка',icon:'◇',group:'ИСТОРИЯ'},
   {key:'cards',label:'Карточки сцен',icon:'▦',group:'ИСТОРИЯ'},
   {key:'script',label:'Сценарий',icon:'▤',group:'ИСТОРИЯ'},
@@ -49,6 +52,8 @@ export default function App(){
   const [initial]=useState(()=>{try{return {project:synchronizeCharacters(loadProject()??sample()),error:''};}catch(error){return {project:sample(),error:String(error)};}});
   const [project,setProject]=useState(initial.project);const [tab,setTab]=useState<Tab>('script');
   const [active,setActive]=useState(project.blocks[0].id);const [zen,setZen]=useState(false);
+  const [productionDay,setProductionDay]=useState('');
+  useEffect(()=>{setProductionDay('');},[project.id]);
   const [status,setStatus]=useState('Сохранение…');const [message,setMessage]=useState(initial.error);
   const [exportOpen,setExportOpen]=useState(false);const [versionName,setVersionName]=useState('');
   const file=useRef<HTMLInputElement>(null);const latest=useRef(project);latest.current=project;
@@ -70,10 +75,11 @@ export default function App(){
     <div className="workspace"><aside className="sidebar"><nav>{navigation.map((item,index)=><div key={item.key}>{(index===0||navigation[index-1].group!==item.group)&&<div className="nav-group-label">{item.group}</div>}<button className={tab===item.key?'current':''} onClick={()=>navigate(item.key)}><span>{item.icon}</span>{item.label}{item.key==='script'&&<small>{scenes.length}</small>}</button></div>)}</nav><div className="sidebar-separator"/>{tab==='script'&&<><div className="scene-heading">СЦЕНЫ <span>{scenes.length}</span></div><div className="scene-list">{scenes.map(scene=><button className={`scene ${active===scene.id?'selected':''}`} key={scene.id} onClick={()=>{setActive(scene.id);setTab('script');}}><span className="scene-number">{String(scene.number).padStart(2,'0')}</span><span><b>{scene.title}</b></span></button>)}</div><button className="add-scene" onClick={()=>{const block=createBlock('scene');update({...project,blocks:[...project.blocks,block]});setActive(block.id);}}>＋ Новая сцена</button></>}<div className="sidebar-footer"><span className="avatar">К</span><div><b>Локальный проект</b><small>Сохраняется в браузере</small></div></div></aside>
       <main className="main"><div className="editor-heading"><div><span className="eyebrow">ПРОЕКТ / {title.toLocaleUpperCase()}</span><h1>{tab==='script'?'Редактор сценария':title}<span className="heading-dot"/></h1></div><div className="save-indicator"><span className={status.startsWith('Все')?'saved-dot':'pending-dot'}/>{status}</div></div>
         {tab==='script'?<ScreenplayEditor project={project} onChange={update} active={active} onActive={setActive} zen={zen} onZen={()=>setZen(value=>!value)}/>
-        :tab==='schedule'||tab==='calls'?<ProductionPanel project={project} onChange={update} mode={tab}/>
+        :tab==='schedule'||tab==='calls'?<ProductionPanel project={project} onChange={update} mode={tab} initialDayId={productionDay}/>
         :tab==='director'?<DirectorPanel project={project} onChange={update} onSchedule={()=>navigate('schedule')}/>
         :tab==='stats'?<StatisticsPanel project={project}/>
         :tab==='budget'?<BudgetPanel project={project} onChange={update}/>
+        :tab==='notes'||tab==='tasks'?<PlanningPanel key={`${project.id}-${tab}`} project={project} onChange={update} mode={tab} onScene={id=>{setActive(id);navigate('script');}} onDay={id=>{setProductionDay(id);navigate('calls');}}/>
         
         :['development','cards','locations','documents','settings','tools'].includes(tab)?<DevelopmentPanel key={project.id} project={project} onChange={update} mode={tab as DevelopmentMode}/>
         :<div className="dashboard-content">

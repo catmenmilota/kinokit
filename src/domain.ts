@@ -1,6 +1,7 @@
 import { validateDevelopment, type DevelopmentData } from './development';
 import { characterKey, validateProduction, type ProductionData } from './production';
 import { validateDirector, type DirectorData } from './director';
+import { validatePlanning, type PlanningData } from './planning';
 
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
@@ -27,7 +28,7 @@ export interface Project {
   id: string; title: string; blocks: ScriptBlock[]; comments: Comment[];
   characters: Character[]; versions: Version[]; updatedAt: string; strictFormatting?: boolean;
   scriptAlignment?: 'left' | 'justify';
-  development?: DevelopmentData; production?: ProductionData; director?: DirectorData;
+  development?: DevelopmentData; production?: ProductionData; director?: DirectorData; planning?: PlanningData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
   return { id: crypto.randomUUID(), type, text };
@@ -174,5 +175,6 @@ export function validateProject(value: unknown): Project {
   if (value.development !== undefined) project.development = validateDevelopment(value.development);
   if (value.production !== undefined) project.production = validateProduction(value.production);
   if (value.director !== undefined) project.director = validateDirector(value.director);
+  if (value.planning !== undefined) project.planning = validatePlanning(value.planning);
   return project;
 }
