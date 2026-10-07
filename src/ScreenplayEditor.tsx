@@ -1,17 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react';
+import { EditorContent, useEditor, type Editor, type JSONContent, type UseEditorOptions } from '@tiptap/react';
 import { Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Paragraph from '@tiptap/extension-paragraph';
 import Highlight from '@tiptap/extension-highlight';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { EditorState, TextSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { BLOCK_LABELS, NEXT_BLOCK_TYPE, createBlock, normalizeCharacterName, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun, type Comment, type CommentAnchor } from './domain';
 import { createCommentAnchors, createRangeComment, reconcileCommentAnchors } from './review';
 import { DEFAULT_BLOCK_STYLES, getDevelopment, getSuggestions, parsedSceneLocation } from './development';
+import { ordinaryTextEditing } from './editorFlowUX';
+import { screenplayPages, refreshScreenplayPages } from './screenplayPages';
+import { captureEditorSelection, restoreEditorSelection } from './editorSelection';
 import './screenplay.css';
 import './print-title.css';
 import './review.css';
+import './pages.css';
+import './split-editor.css';
 
 const reviewKey = new PluginKey<DecorationSet>('screenplayComments');
 const commentHighlights = Extension.create({name:'commentHighlights',addProseMirrorPlugins(){return [new Plugin<DecorationSet>({
@@ -83,7 +88,13 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
   const latest=useRef({project,onChange,onActive});latest.current={project,onChange,onActive};
   const [tick,setTick]=useState(0);const [split,setSplit]=useState(false);const [formatOpen,setFormatOpen]=useState(false);
   const [inspectorOpen,setInspectorOpen]=useState(false);const [fit,setFit]=useState(true);const [scale,setScale]=useState(1);
+  const [activePane,setActivePane]=useState<'left'|'right'>('left');
+  const activeSide=useRef<'left'|'right'>('left');
+  const editors=useRef<{left:Editor|null;right:Editor|null}>({left:null,right:null});
+  const syncing=useRef(false);
+  const [rightFit,setRightFit]=useState(true);const [rightScale,setRightScale]=useState(1);
   const pageScroll=useRef<HTMLDivElement>(null);
+  const rightScroll=useRef<HTMLDivElement>(null);
   const [searchOpen,setSearchOpen]=useState(false);const [query,setQuery]=useState('');const [replacement,setReplacement]=useState('');
   const [caseSensitive,setCaseSensitive]=useState(false);const [matchIndex,setMatchIndex]=useState(-1);
   const [dictionary,setDictionary]=useState<Dictionary>('scenePlaces');const [candidate,setCandidate]=useState('');const [editing,setEditing]=useState<number|null>(null);
@@ -137,43 +148,67 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     const coords=editor.view.coordsAtPos($from.pos);
     setSuggestion({items,index:0,from:$from.pos-token.length,to:$from.pos,x:Math.min(coords.left,window.innerWidth-250),y:coords.bottom+5});
   };
-  const editor:Editor|null=useEditor({
-    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,Highlight,commentHighlights],
+  const syncDocument=(target:Editor,content:JSONContent)=>{
+    const snapshot=captureEditorSelection(target.state.doc,target.state.selection);
+    const doc=target.schema.nodeFromJSON(content);const selection=restoreEditorSelection(doc,snapshot);
+    // Reset the inactive editor's local history so it cannot undo a newer edit from its peer.
+    target.view.updateState(EditorState.create({schema:target.schema,doc,plugins:target.state.plugins,selection:TextSelection.create(doc,selection.anchor,selection.head)}));
+  };
+  const options=(side:'left'|'right'):UseEditorOptions=>({
+    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,ordinaryTextEditing,Highlight,commentHighlights,screenplayPages],
     content:documentOf(project.blocks),
-    editorProps:{attributes:{class:'script-document',role:'textbox','aria-label':'Сценарий — непрерывный редактор','aria-multiline':'true',lang:'ru'},
+    editorProps:{attributes:{class:'script-document',role:'textbox','aria-label':side==='left'?'Сценарий — левая панель':'Сценарий — правая панель','aria-multiline':'true',lang:'ru'},
       handleKeyDown:(view,event)=>{
         const suggestion=suggestionRef.current;
         if(suggestion&&['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(event.key)){
           if(event.key==='Escape'){dismissed.current=`${view.state.selection.$from.pos}:${view.state.selection.$from.parent.textBetween(0,view.state.selection.$from.parentOffset,'\n')}`;setSuggestion(null);return true;}
           if(event.key==='ArrowDown'||event.key==='ArrowUp'){setSuggestion({...suggestion,index:(suggestion.index+(event.key==='ArrowDown'?1:-1)+suggestion.items.length)%suggestion.items.length});return true;}
-          if(editor)return acceptSuggestion(editor,suggestion.index);
+          const source=editors.current[side];if(source)return acceptSuggestion(source,suggestion.index);
         }
         if(latest.current.project.strictFormatting!==false&&(event.ctrlKey||event.metaKey)&&['b','i','u'].includes(event.key.toLowerCase()))return true;
         return false;
       }},
-    onUpdate:({editor})=>{const {project,onChange}=latest.current;const blocks=blocksOf(editor);onChange({...project,blocks,comments:[...reconcileCommentAnchors(project.comments,project.blocks,blocks)]});captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
-    onSelectionUpdate:({editor})=>{const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
+    onUpdate:({editor})=>{
+      if(syncing.current)return;
+      const {project,onChange}=latest.current;const blocks=blocksOf(editor);
+      const next={...project,blocks,comments:[...reconcileCommentAnchors(project.comments,project.blocks,blocks)]};
+      latest.current={...latest.current,project:next};
+      const peer=editors.current[side==='left'?'right':'left'];
+      if(peer&&!peer.isDestroyed){syncing.current=true;try{syncDocument(peer,editor.getJSON());}finally{syncing.current=false;}}
+      onChange(next);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);
+    },
+    onFocus:({editor})=>{if(syncing.current)return;activeSide.current=side;setActivePane(side);const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);refreshSuggestion(editor);},
+    onSelectionUpdate:({editor})=>{if(syncing.current||activeSide.current!==side)return;const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
     onBlur:()=>setSuggestion(null),
   });
-  useEffect(()=>{
-    if(!editor)return;const next=documentOf(project.blocks);
-    if(JSON.stringify(documentOf(blocksOf(editor)))!==JSON.stringify(next)){
-      const old=editor.state.selection;editor.commands.setContent(next,{emitUpdate:false});
-      const max=editor.state.doc.content.size-1;
-      editor.commands.setTextSelection({from:Math.min(old.from,max),to:Math.min(old.to,max)});
-      captureCommentTarget(editor);
+  const leftEditor=useEditor(options('left'));const rightEditor=useEditor(options('right'));
+  editors.current={left:leftEditor,right:rightEditor};
+  const editor=split&&activePane==='right'?rightEditor:leftEditor;
+  const toggleSplit=()=>{
+    if(split&&activeSide.current==='right'&&leftEditor&&rightEditor){
+      const snapshot=captureEditorSelection(rightEditor.state.doc,rightEditor.state.selection);
+      const point=restoreEditorSelection(leftEditor.state.doc,snapshot);
+      leftEditor.commands.setTextSelection({from:point.anchor,to:point.head});
+      activeSide.current='left';setActivePane('left');leftEditor.commands.focus();
     }
-  },[editor,project.blocks]);
+    setSplit(value=>!value);
+  };
+  useEffect(()=>{
+    const next=documentOf(project.blocks);syncing.current=true;
+    try{[leftEditor,rightEditor].forEach(target=>{if(target&&!target.isDestroyed&&JSON.stringify(documentOf(blocksOf(target)))!==JSON.stringify(next))syncDocument(target,next);});}
+    finally{syncing.current=false;}
+    if(editor)captureCommentTarget(editor);
+  },[leftEditor,rightEditor,project.blocks]);
   useEffect(()=>{
     if(!editor||!active)return;
     if(editor.state.selection.$from.parent.attrs.id===active)return;
     editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===active){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});
   },[editor,active]);
   const selected=project.blocks.find(b=>b.id===active);const development=getDevelopment(project);
-  const positionOf=(anchor:CommentAnchor):{from:number;to:number}|null=>{
-    if(!editor||anchor.status!=='current')return null;
+  const positionOf=(anchor:CommentAnchor,target:Editor|null=editor):{from:number;to:number}|null=>{
+    if(!target||anchor.status!=='current')return null;
     let range:{from:number;to:number}|null=null;
-    editor.state.doc.descendants((node,pos)=>{
+    target.state.doc.descendants((node,pos)=>{
       if(node.attrs.id!==anchor.blockId)return;
       const text=node.textBetween(0,node.content.size,'\n','\n');
       if(anchor.from>=0&&anchor.to<=text.length&&text.slice(anchor.from,anchor.to)===anchor.quote)range={from:pos+1+anchor.from,to:pos+1+anchor.to};
@@ -181,10 +216,8 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     });return range;
   };
   useEffect(()=>{
-    if(!editor)return;
-    const ranges=project.comments.filter(item=>!item.resolved||item.id===focusedComment).flatMap(item=>(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor);return range?[{...range,active:item.id===focusedComment}]:[];}));
-    editor.view.dispatch(editor.state.tr.setMeta(reviewKey,ranges));
-  },[editor,project.comments,project.blocks,focusedComment]);
+    [leftEditor,rightEditor].forEach(target=>{if(!target)return;const ranges=project.comments.filter(item=>!item.resolved||item.id===focusedComment).flatMap(item=>(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor,target);return range?[{...range,active:item.id===focusedComment}]:[];}));target.view.dispatch(target.state.tr.setMeta(reviewKey,ranges));});
+  },[leftEditor,rightEditor,project.comments,project.blocks,focusedComment]);
   const jumpComment=(item:Comment)=>{
     if(!editor)return;setFocusedComment(item.id);
     const ranges=(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor);return range?[range]:[];}).sort((a,b)=>a.from-b.from);
@@ -195,17 +228,17 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
   };
   const shownComments=project.comments.filter(item=>(commentScope==='project'||item.blockId===active||item.anchors?.some(anchor=>anchor.blockId===active))&&(commentState==='all'||Boolean(item.resolved)===(commentState==='resolved')));
   useEffect(()=>{
-    if(!editor)return;
-    editor.view.dom.setAttribute('spellcheck',String(development.settings.spellcheck));
-    editor.view.dom.querySelectorAll<HTMLElement>('p[data-kind]').forEach(el=>{
+    [leftEditor,rightEditor].forEach(target=>{if(!target)return;
+    target.view.dom.setAttribute('spellcheck',String(development.settings.spellcheck));
+    target.view.dom.querySelectorAll<HTMLElement>('p[data-kind]').forEach(el=>{
       const kind=el.dataset.kind as BlockType;const style=!strict?development.settings.styles[kind]:undefined;
       const base=style??DEFAULT_BLOCK_STYLES[kind];
       if(!base)return;
       el.style.fontFamily=base.fontFamily;el.style.fontSize=`${base.fontSize}pt`;
       // mm indents stay correct on the A4 canvas; the canvas scales on narrow screens.
       el.style.marginLeft=`${base.indentLeft}mm`;el.style.marginRight=`${base.indentRight}mm`;
-    });
-  },[editor,development.settings,strict,tick]);
+    });refreshScreenplayPages(target,project.screenplayView==='pages');});
+  },[leftEditor,rightEditor,development.settings,strict,tick,project.screenplayView,split,scale,rightScale]);
   useEffect(()=>{setComment('');setFocusedComment(null);setCommentTarget([]);},[project.id]);
   useEffect(()=>{
     const container=pageScroll.current;if(!container)return;
@@ -213,6 +246,11 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       const style=getComputedStyle(container);const available=container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
       setScale(Math.max(.25,available/794));
     });resize.observe(container);return()=>resize.disconnect();
+  },[split]);
+  useEffect(()=>{
+    const container=rightScroll.current;if(!container)return;
+    const resize=new ResizeObserver(()=>{const style=getComputedStyle(container);const available=container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);setRightScale(Math.max(.25,available/794));});
+    resize.observe(container);return()=>resize.disconnect();
   },[split]);
   const occurrences=editor&&query?(()=>{
     const result:{from:number;to:number}[]=[];
@@ -237,7 +275,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       event.preventDefault();if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);
       window.requestAnimationFrame(()=>commentInput.current?.focus());return;
     }
-    if(event.key==='F2'){event.preventDefault();setSplit(v=>!v);}
+    if(event.key==='F2'){event.preventDefault();toggleSplit();}
     if(event.key==='F3'){event.preventDefault();moveMatch(event.shiftKey?-1:1);}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();setSearchOpen(v=>!v);}
     if(event.key==='Escape'){setFormatOpen(false);setSearchOpen(false);}
@@ -282,13 +320,14 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         <button className="format-button" aria-pressed={(project.scriptAlignment??'justify')==='justify'} title="Текст по ширине" onClick={()=>onChange({...project,scriptAlignment:(project.scriptAlignment??'justify')==='justify'?'left':'justify'})}>☰</button><div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
         <button className="icon-button" title="Панель типов блоков" onClick={()=>{setFormatOpen(v=>!v);setInspectorOpen(true);}}>≡</button>
         <button className="icon-button" title="Комментарий к выделению или блоку · Ctrl+Alt+M" aria-label="Добавить комментарий" onMouseDown={event=>event.preventDefault()} onClick={()=>{if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);window.requestAnimationFrame(()=>commentInput.current?.focus());}}>✎</button>
-        <button className="icon-button" title="Два вида F2" onClick={()=>setSplit(v=>!v)}>▥</button>
+        <button className="icon-button" aria-pressed={split} title="Две панели редактирования · F2" onClick={toggleSplit}>▥</button>
+        <select className="screenplay-view-select" aria-label="Отображение сценария" value={project.screenplayView??'continuous'} title="Постраничный вид предварительный; длинные абзацы не разрываются" onChange={event=>onChange({...project,screenplayView:event.target.value as 'continuous'|'pages'})}><option value="continuous">Сплошное полотно</option><option value="pages">Постранично</option></select>
         <button className="icon-button" title="Поиск и замена Ctrl+F" onClick={()=>setSearchOpen(v=>!v)}>⌕</button>
         <button className="icon-button" title="Заметки и справочники" onClick={()=>setInspectorOpen(v=>!v)}>☷</button>
       </div>
       {searchOpen&&<div className="editor-search"><input aria-label="Найти в сценарии" autoFocus placeholder="Найти…" value={query} onChange={e=>{setQuery(e.target.value);setMatchIndex(-1);}} onKeyDown={e=>{if(e.key==='Enter')moveMatch(e.shiftKey?-1:1);}}/><button className={caseSensitive?'on':''} title="Учитывать регистр" onClick={()=>setCaseSensitive(v=>!v)}>Aa</button><span>{Math.max(0,matchIndex+1)} / {occurrences.length}</span><button onClick={()=>moveMatch(-1)}>↑</button><button onClick={()=>moveMatch(1)}>↓</button><input aria-label="Заменить на" placeholder="Заменить на…" value={replacement} onChange={e=>setReplacement(e.target.value)}/><button onClick={()=>replace(false)}>Заменить</button><button onClick={()=>replace(true)}>Все</button><button title="Закрыть поиск" onClick={()=>setSearchOpen(false)}>×</button></div>}
-      <div className={`writing-area ${split?'split':''}`}><div className="page-scroll" ref={pageScroll}><div className="page-meta"><span>НЕПРЕРЫВНЫЙ СЦЕНАРИЙ</span><button className="page-fit" title="Масштаб листа" onClick={()=>setFit(v=>!v)}>{fit?'Лист по ширине':'100%'} · {Math.round((fit?scale:1)*100)}%</button></div><section className="print-title-page" aria-label="Титульная страница сценария"><div className="print-title-page-center"><h1>{development.titlePage.title||project.title}</h1>{development.titlePage.genre&&<p>{development.titlePage.genre}</p>}{development.titlePage.author&&<p>{development.titlePage.author}</p>}{development.titlePage.additional&&<p className="print-title-page-additional">{development.titlePage.additional}</p>}</div><footer><div className="print-title-page-contacts">{development.titlePage.contacts}</div><span className="print-title-page-year">{development.titlePage.year}</span></footer></section><article data-text-align={project.scriptAlignment??'justify'} style={{zoom:fit?scale:1}} className={`screenplay continuous ${strict?'strict-format':''}`}><EditorContent editor={editor}/></article></div>
-        {split&&<div className="reference-pane"><div className="reference-heading">ВТОРОЙ ВИД</div><div className="reference-content">{project.blocks.map(b=><p key={b.id} className={`type-${b.type}`}>{b.text}</p>)}</div></div>}
+      <div className={`writing-area ${split?'split':''}`}><div className={`page-scroll primary-editor ${activePane==='left'?'pane-active':''}`} ref={pageScroll}><div className="page-meta"><span>{split?(activePane==='left'?'ЛЕВАЯ ПАНЕЛЬ · АКТИВНА':'ЛЕВАЯ ПАНЕЛЬ'):(project.screenplayView==='pages'?'ПОСТРАНИЧНО':'СПЛОШНОЕ ПОЛОТНО')}</span><button className="page-fit" title="Масштаб листа" onClick={()=>setFit(v=>!v)}>{fit?'Лист по ширине':'100%'} · {Math.round((fit?scale:1)*100)}%</button></div><section className="print-title-page" aria-label="Титульная страница сценария"><div className="print-title-page-center"><h1>{development.titlePage.title||project.title}</h1>{development.titlePage.genre&&<p>{development.titlePage.genre}</p>}{development.titlePage.author&&<p>{development.titlePage.author}</p>}{development.titlePage.additional&&<p className="print-title-page-additional">{development.titlePage.additional}</p>}</div><footer><div className="print-title-page-contacts">{development.titlePage.contacts}</div><span className="print-title-page-year">{development.titlePage.year}</span></footer></section><article data-text-align={project.scriptAlignment??'justify'} style={{zoom:fit?scale:1}} className={`screenplay continuous ${project.screenplayView==='pages'?'screenplay-paged':''} ${strict?'strict-format':''}`}><EditorContent editor={leftEditor}/></article></div>
+        {split&&<div className={`page-scroll secondary-editor ${activePane==='right'?'pane-active':''}`} ref={rightScroll}><div className="page-meta"><span>{activePane==='right'?'ПРАВАЯ ПАНЕЛЬ · АКТИВНА':'ПРАВАЯ ПАНЕЛЬ'}</span><button className="page-fit" onClick={()=>setRightFit(value=>!value)}>{rightFit?'Лист по ширине':'100%'} · {Math.round((rightFit?rightScale:1)*100)}%</button></div><article data-text-align={project.scriptAlignment??'justify'} style={{zoom:rightFit?rightScale:1}} className={`screenplay continuous ${project.screenplayView==='pages'?'screenplay-paged':''} ${strict?'strict-format':''}`}><EditorContent editor={rightEditor}/></article></div>}
       </div>
       <footer className="statusbar"><span>{statistics.words} слов · ≈ {statistics.pages} стр. · ≈ {statistics.minutes} мин.</span><span>Enter — следующий блок · Tab — тип · Backspace — объединить</span></footer>
     </div>

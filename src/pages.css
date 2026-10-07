@@ -1,0 +1,8 @@
+@media screen {
+  .screenplay-paged .script-document { min-height: 981.25px; }
+  .screenplay-page-gap { position: relative; pointer-events: none; user-select: none; margin-left: -141.75px; width: 794px; background: linear-gradient(to bottom,#fcfcfa 0,#fcfcfa calc(var(--page-unused) + 47.25px),var(--surface-base) calc(var(--page-unused) + 47.25px),var(--surface-base) calc(var(--page-unused) + 71.25px),#fcfcfa calc(var(--page-unused) + 71.25px)); }
+  .screenplay-page-gap>span { position: absolute; top: calc(var(--page-unused) + 89px); right: 94.5px; color: #52606a; font: 11px/1.5 'Segoe UI',sans-serif; }
+  .screenplay-page-tail { pointer-events: none; user-select: none; }
+  .screenplay-view-select { background: var(--surface-panel); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 8px; font-size: 12px; max-width: 190px; }
+}
+@media print { .screenplay-page-gap,.screenplay-page-tail,.screenplay-view-select { display: none!important; } }

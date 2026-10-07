@@ -1,0 +1,18 @@
+@media screen {
+  .script-main { container-type: inline-size; container-name: screenplay-workspace; }
+  .script-main .writing-area.split { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .script-main .secondary-editor { border-left: 1px solid var(--border-color); }
+  .script-main .page-scroll { min-height: 0; }
+  .script-main .page-meta { gap: 12px; align-items: center; min-height: 48px; }
+  .script-main .pane-active .page-meta>span { color: var(--accent); }
+  .script-main .page-meta>span { line-height: 1.5; }
+  @media(max-width:900px) {
+    .script-main .writing-area.split { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
+    .script-main .secondary-editor { border-left: 0; border-top: 1px solid var(--border-color); }
+  }
+  @container screenplay-workspace (max-width:1000px) {
+    .script-main .writing-area.split { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) minmax(0,1fr); }
+    .script-main .secondary-editor { border-left: 0; border-top: 1px solid var(--border-color); }
+  }
+}
+@media print { .secondary-editor { display: none!important; } }

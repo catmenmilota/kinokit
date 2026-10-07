@@ -30,6 +30,7 @@ export interface Project {
   id: string; title: string; blocks: ScriptBlock[]; comments: Comment[];
   characters: Character[]; versions: Version[]; updatedAt: string; strictFormatting?: boolean;
   scriptAlignment?: 'left' | 'justify';
+  screenplayView?: 'continuous' | 'pages';
   development?: DevelopmentData; production?: ProductionData; director?: DirectorData; planning?: PlanningData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
@@ -162,7 +163,8 @@ export function validateProject(value: unknown): Project {
     || typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))
     || !validBlocks(value.blocks) || !Array.isArray(value.comments) || !Array.isArray(value.characters)
     || !Array.isArray(value.versions) || (value.strictFormatting !== undefined && typeof value.strictFormatting !== 'boolean')
-    || (value.scriptAlignment !== undefined && value.scriptAlignment !== 'left' && value.scriptAlignment !== 'justify'))
+    || (value.scriptAlignment !== undefined && value.scriptAlignment !== 'left' && value.scriptAlignment !== 'justify')
+    || (value.screenplayView !== undefined && value.screenplayView !== 'continuous' && value.screenplayView !== 'pages'))
     throw new Error('Файл не содержит корректный проект KinoKIT.');
   const comments = validateComments(value.comments, value.blocks);
   if (!value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
