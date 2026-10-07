@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from 'react';
+import { EditorContent, useEditor, type Editor, type JSONContent } from '@tiptap/react';
+import { Extension } from '@tiptap/core';
+import StarterKit from '@tiptap/starter-kit';
+import Paragraph from '@tiptap/extension-paragraph';
+import Highlight from '@tiptap/extension-highlight';
+import { Plugin } from '@tiptap/pm/state';
+import { BLOCK_LABELS, NEXT_BLOCK_TYPE, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun } from './domain';
+import { DEFAULT_BLOCK_STYLES, getDevelopment, getSuggestions, parsedSceneLocation } from './development';
+import './screenplay.css';
+
+const types: BlockType[] = ['scene','participants','action','character','dialogue','parenthetical','title','note','transition','textnote','lyrics'];
+const dictionaryLabels = {scenePlaces:'Места сцен',sceneTimes:'Времена сцен',sceneDays:'Дни сцен',characterStates:'Состояния персонажей',transitions:'Переходы'};
+type Dictionary = keyof typeof dictionaryLabels;
+const screenplayParagraph = Paragraph.extend({
+  addAttributes() { return {
+    id:{default:null,parseHTML:el=>el.getAttribute('data-block-id'),renderHTML:a=>({'data-block-id':a.id})},
+    kind:{default:'action',parseHTML:el=>el.getAttribute('data-kind')||'action',renderHTML:a=>({'data-kind':a.kind,class:`type-${a.kind}`})},
+    note:{default:'',renderHTML:()=>({})}, marker:{default:'',renderHTML:()=>({})},
+  }; },
+  addProseMirrorPlugins() { return [new Plugin({appendTransaction(transactions,_old,state){
+    if(!transactions.some(t=>t.docChanged))return null;
+    const seen=new Set<string>();const tr=state.tr;
+    state.doc.descendants((node,pos)=>{if(node.type.name!=='paragraph')return;
+      if(!node.attrs.id||seen.has(node.attrs.id)){const id=crypto.randomUUID();tr.setNodeMarkup(pos,undefined,{...node.attrs,id});seen.add(id);}
+      else seen.add(node.attrs.id);
+    });return tr.docChanged?tr:null;
+  }})]; },
+});
+const flow = Extension.create({name:'screenplayFlow',priority:1000,addKeyboardShortcuts(){
+  const cycle=(offset:number)=>{const current=this.editor.getAttributes('paragraph').kind as BlockType;
+    return this.editor.commands.updateAttributes('paragraph',{kind:types[(types.indexOf(current)+offset+types.length)%types.length]});};
+  const shortcuts:Record<string,()=>boolean>={
+    Enter:()=>{let kind=this.editor.getAttributes('paragraph').kind as BlockType;
+      const text=this.editor.state.selection.$from.parent.textContent.trim();
+      if(kind==='action'){
+        if(/^(?:ИНТ\.?|НАТ\.?|INT\.?|EXT\.?)\s/iu.test(text))kind='scene';
+        else if(/^(?:КОНЕЦ|ЗАТЕМНЕНИЕ|НАПЛЫВ|СКЛЕЙКА|ПЕРЕХОД К|CUT TO|FADE OUT|DISSOLVE TO)[:.]?$/iu.test(text))kind='transition';
+        else if(text.startsWith('(')&&text.endsWith(')'))kind='parenthetical';
+        else if(text&&text.length<=60&&text===text.toLocaleUpperCase('ru')&&/^[\p{L}\s.’'()-]+$/u.test(text))kind='character';
+      }
+      return this.editor.chain().updateAttributes('paragraph',{kind}).splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:NEXT_BLOCK_TYPE[kind]??'action',note:'',marker:''}).unsetAllMarks().run();},
+    Tab:()=>cycle(1),'Shift-Tab':()=>cycle(-1),
+  };
+  types.forEach((kind,index)=>{if(index<10)shortcuts[`Alt-${index}`]=()=>this.editor.commands.updateAttributes('paragraph',{kind});});
+  return shortcuts;
+}});
+function documentOf(blocks:ScriptBlock[]):JSONContent { return {type:'doc',content:blocks.map(block=>({
+  type:'paragraph',attrs:{id:block.id,kind:block.type,note:block.note??'',marker:block.marker??''},
+  content:(block.runs??[{text:block.text,bold:block.bold,italic:block.italic,underline:block.underline}]).flatMap(run=>
+    run.text.split('\n').flatMap((text,index)=>[
+      ...(index?[{type:'hardBreak'}]:[]),
+      ...(text?[{type:'text',text,marks:[...(run.bold?[{type:'bold'}]:[]),...(run.italic?[{type:'italic'}]:[]),...(run.underline?[{type:'underline'}]:[]),...(run.highlight?[{type:'highlight'}]:[])]}]:[])
+    ])),
+}))}; }
+function blocksOf(editor:Editor):ScriptBlock[] { const document=editor.getJSON() as JSONContent; return (document.content??[]).map(node=>{
+  const runs:ScriptRun[]=(node.content??[]).map(run=>({text:run.type==='hardBreak'?'\n':run.text??'',
+    ...(run.marks?.some(m=>m.type==='bold')?{bold:true}:{}),...(run.marks?.some(m=>m.type==='italic')?{italic:true}:{}),
+    ...(run.marks?.some(m=>m.type==='underline')?{underline:true}:{}),...(run.marks?.some(m=>m.type==='highlight')?{highlight:true}:{}),
+  }));
+  return {id:node.attrs?.id||crypto.randomUUID(),type:node.attrs?.kind??'action',text:runs.map(r=>r.text).join(''),runs,
+    ...(node.attrs?.note?{note:node.attrs.note}:{}),...(node.attrs?.marker?{marker:node.attrs.marker}:{})};
+}); }
+type Suggestion = {items:string[];index:number;from:number;to:number;x:number;y:number};
+export default function ScreenplayEditor({project,onChange,active,onActive,zen,onZen}: {
+  project:Project;onChange:(project:Project)=>void;active:string;onActive:(id:string)=>void;zen:boolean;onZen:()=>void;
+}) {
+  const latest=useRef({project,onChange,onActive});latest.current={project,onChange,onActive};
+  const [tick,setTick]=useState(0);const [split,setSplit]=useState(false);const [formatOpen,setFormatOpen]=useState(false);
+  const [inspectorOpen,setInspectorOpen]=useState(false);const [fit,setFit]=useState(true);const [scale,setScale]=useState(1);
+  const pageScroll=useRef<HTMLDivElement>(null);
+  const [searchOpen,setSearchOpen]=useState(false);const [query,setQuery]=useState('');const [replacement,setReplacement]=useState('');
+  const [caseSensitive,setCaseSensitive]=useState(false);const [matchIndex,setMatchIndex]=useState(-1);
+  const [dictionary,setDictionary]=useState<Dictionary>('scenePlaces');const [candidate,setCandidate]=useState('');const [editing,setEditing]=useState<number|null>(null);
+  const [comment,setComment]=useState('');const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
+  const suggestionRef=useRef<Suggestion|null>(null);suggestionRef.current=suggestion;
+  const dismissed=useRef('');
+  const strict=project.strictFormatting!==false;
+  const acceptSuggestion=(editor:Editor,index:number)=>{
+    const value=suggestionRef.current;if(!value)return false;
+    const item=value.items[index];if(!item)return false;
+    setSuggestion(null);dismissed.current='';
+    editor.chain().focus().insertContentAt({from:value.from,to:value.to},item+' ').run();return true;
+  };
+  const refreshSuggestion=(editor:Editor)=>{
+    const {project}=latest.current;const {$from,empty}=editor.state.selection;
+    if(!empty||!editor.isFocused){setSuggestion(null);return;}
+    const before=$from.parent.textBetween(0,$from.parentOffset,'\n');const kind=$from.parent.attrs.kind;
+    const key=`${$from.pos}:${before}`;if(key===dismissed.current)return;
+    const dictionaries=getSuggestions(project);let pool:string[]=[];let token='';
+    if(kind==='scene'){
+      const separator=before.search(/\s[—–-]\s/);
+      if(separator>=0){token=before.slice(separator+3);pool=[...dictionaries.sceneTimes,...dictionaries.sceneDays];}
+      else if(/^(?:ИНТ\.?\/НАТ\.?|ИНТ\.?|НАТ\.?|INT\.?|EXT\.?)\s+/iu.test(before)){
+        token=before.replace(/^(?:ИНТ\.?\/НАТ\.?|ИНТ\.?|НАТ\.?|INT\.?|EXT\.?)\s+/iu,'');
+        pool=[...getDevelopment(project).locations.map(l=>l.name),...getScenes(project.blocks).filter(s=>s.id!==$from.parent.attrs.id).map(s=>parsedSceneLocation(s.title))];
+      }else{token=before;pool=dictionaries.scenePlaces;}
+    }else if(kind==='character'||kind==='participants'){
+      token=before.split(/[,]/).at(-1)?.trimStart()??before;
+      pool=[...project.characters.map(c=>c.name),...project.blocks.filter(b=>b.type==='character').map(b=>b.text)];
+      if(before.includes('(')){token=before.slice(before.lastIndexOf('('));pool=dictionaries.characterStates;}
+    }else if(kind==='parenthetical'){token=before;pool=dictionaries.characterStates;}
+    else if(kind==='transition'){token=before;pool=dictionaries.transitions;}
+    if(!token.trim()){setSuggestion(null);return;}
+    const items=[...new Set(pool)].filter(s=>s.toLocaleLowerCase().startsWith(token.toLocaleLowerCase())&&s.toLocaleLowerCase()!==token.toLocaleLowerCase()).slice(0,8);
+    if(!items.length){setSuggestion(null);return;}
+    const coords=editor.view.coordsAtPos($from.pos);
+    setSuggestion({items,index:0,from:$from.pos-token.length,to:$from.pos,x:Math.min(coords.left,window.innerWidth-250),y:coords.bottom+5});
+  };
+  const editor:Editor|null=useEditor({
+    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,Highlight],
+    content:documentOf(project.blocks),
+    editorProps:{attributes:{class:'script-document',role:'textbox','aria-label':'Сценарий — непрерывный редактор','aria-multiline':'true',lang:'ru'},
+      handleKeyDown:(view,event)=>{
+        const suggestion=suggestionRef.current;
+        if(suggestion&&['ArrowDown','ArrowUp','Enter','Tab','Escape'].includes(event.key)){
+          if(event.key==='Escape'){dismissed.current=`${view.state.selection.$from.pos}:${view.state.selection.$from.parent.textBetween(0,view.state.selection.$from.parentOffset,'\n')}`;setSuggestion(null);return true;}
+          if(event.key==='ArrowDown'||event.key==='ArrowUp'){setSuggestion({...suggestion,index:(suggestion.index+(event.key==='ArrowDown'?1:-1)+suggestion.items.length)%suggestion.items.length});return true;}
+          if(editor)return acceptSuggestion(editor,suggestion.index);
+        }
+        if(latest.current.project.strictFormatting!==false&&(event.ctrlKey||event.metaKey)&&['b','i','u'].includes(event.key.toLowerCase()))return true;
+        return false;
+      }},
+    onUpdate:({editor})=>{const {project,onChange}=latest.current;onChange({...project,blocks:blocksOf(editor)});setTick(n=>n+1);refreshSuggestion(editor);},
+    onSelectionUpdate:({editor})=>{const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);setTick(n=>n+1);refreshSuggestion(editor);},
+    onBlur:()=>setSuggestion(null),
+  });
+  useEffect(()=>{
+    if(!editor)return;const next=documentOf(project.blocks);
+    if(JSON.stringify(documentOf(blocksOf(editor)))!==JSON.stringify(next)){
+      const old=editor.state.selection;editor.commands.setContent(next,{emitUpdate:false});
+      const max=editor.state.doc.content.size-1;
+      editor.commands.setTextSelection({from:Math.min(old.from,max),to:Math.min(old.to,max)});
+    }
+  },[editor,project.blocks]);
+  useEffect(()=>{
+    if(!editor||!active)return;
+    if(editor.state.selection.$from.parent.attrs.id===active)return;
+    editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===active){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});
+  },[editor,active]);
+  const selected=project.blocks.find(b=>b.id===active);const development=getDevelopment(project);
+  useEffect(()=>{
+    if(!editor)return;
+    editor.view.dom.setAttribute('spellcheck',String(development.settings.spellcheck));
+    editor.view.dom.querySelectorAll<HTMLElement>('p[data-kind]').forEach(el=>{
+      const kind=el.dataset.kind as BlockType;const style=!strict?development.settings.styles[kind]:undefined;
+      const base=style??DEFAULT_BLOCK_STYLES[kind];
+      if(!base)return;
+      el.style.fontFamily=base.fontFamily;el.style.fontSize=`${base.fontSize}pt`;
+      // mm indents stay correct on the A4 canvas; the canvas scales on narrow screens.
+      el.style.marginLeft=`${base.indentLeft}mm`;el.style.marginRight=`${base.indentRight}mm`;
+    });
+  },[editor,development.settings,strict,tick]);
+  useEffect(()=>{setComment('');},[active]);
+  useEffect(()=>{
+    const container=pageScroll.current;if(!container)return;
+    const resize=new ResizeObserver(()=>{
+      const style=getComputedStyle(container);const available=container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
+      setScale(Math.min(1,Math.max(.25,available/794)));
+    });resize.observe(container);return()=>resize.disconnect();
+  },[split]);
+  const occurrences=editor&&query?(()=>{
+    const result:{from:number;to:number}[]=[];
+    editor.state.doc.descendants((node,pos)=>{if(!node.isTextblock)return;
+      const text=node.textBetween(0,node.content.size,'\n');const source=caseSensitive?text:text.toLocaleLowerCase();
+      const needle=caseSensitive?query:query.toLocaleLowerCase();let index=0;
+      while((index=source.indexOf(needle,index))>=0){result.push({from:pos+1+index,to:pos+1+index+query.length});index+=Math.max(1,query.length);}
+    });return result;
+  })():[];
+  const moveMatch=(delta:number)=>{
+    if(!editor||!occurrences.length)return;
+    const index=matchIndex<0?(delta<0?occurrences.length-1:0):(matchIndex+delta+occurrences.length)%occurrences.length;
+    setMatchIndex(index);editor.chain().focus().setTextSelection(occurrences[index]).scrollIntoView().run();
+  };
+  const replace=(all:boolean)=>{
+    if(!editor||!occurrences.length)return;
+    if(all){const chain=editor.chain();[...occurrences].reverse().forEach(range=>chain.insertContentAt(range,replacement?{type:'text',text:replacement}:''));chain.run();setMatchIndex(-1);}
+    else{const range=occurrences[Math.max(0,matchIndex)]??occurrences[0];editor.chain().focus().insertContentAt(range,replacement?{type:'text',text:replacement}:'').run();setMatchIndex(-1);}
+  };
+  useEffect(()=>{const handler=(event:KeyboardEvent)=>{
+    if(event.key==='F2'){event.preventDefault();setSplit(v=>!v);}
+    if(event.key==='F3'){event.preventDefault();moveMatch(event.shiftKey?-1:1);}
+    if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();setSearchOpen(v=>!v);}
+    if(event.key==='Escape'){setFormatOpen(false);setSearchOpen(false);}
+  };window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);});
+  const setType=(kind:BlockType)=>editor?.chain().focus().updateAttributes('paragraph',{kind}).run();
+  const moveBlock=(direction:number)=>{if(!editor)return;const index=project.blocks.findIndex(b=>b.id===active);const next=project.blocks[index+direction];
+    if(next){onActive(next.id);editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===next.id){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});}};
+  const removeBlock=()=>{if(!editor)return;const {$from}=editor.state.selection;
+    if(editor.state.doc.childCount===1){editor.commands.clearContent();return;}
+    editor.chain().focus().deleteRange({from:$from.before(),to:$from.after()}).run();};
+  const updateDictionary=()=>{
+    const value=candidate.trim();if(!value)return;
+    const suggestions=getSuggestions(project);const list=[...suggestions[dictionary]];
+    if(editing===null){if(!list.includes(value))list.push(value);}else list[editing]=value;
+    onChange({...project,development:{...development,suggestions:{...suggestions,[dictionary]:list}}});setCandidate('');setEditing(null);
+  };
+  const statistics=getStatistics(project);const currentScene=getScenes(project.blocks).filter(s=>s.blockIndex<=project.blocks.findIndex(b=>b.id===active)).at(-1);
+  return <div className={`script-workspace ${zen?'script-zen':''} ${inspectorOpen?'inspector-open':''}`}>
+    <div className="script-main">
+      <div className="toolbar">
+        <select aria-label="Тип блока" value={selected?.type??'action'} onChange={e=>setType(e.target.value as BlockType)}>{types.map(t=><option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}</select>
+        <button className="icon-button" title="Добавить блок после текущего" onClick={()=>editor?.chain().focus().splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:'action'}).run()}>＋</button>
+        <button className="icon-button" title="Удалить текущий блок" onClick={removeBlock}>⌫</button><span className="toolbar-line"/>
+        <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleBold().run()} title="Полужирный выделенный текст (Ctrl+B)"><b>B</b></button>
+        <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleItalic().run()} title="Курсив выделенного текста (Ctrl+I)"><i>I</i></button>
+        <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleUnderline().run()} title="Подчёркивание (Ctrl+U)"><u>U</u></button>
+        <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleHighlight().run()} title="Выделить маркером">▰</button>
+        <button className="icon-button" disabled={!editor?.can().undo()} onClick={()=>editor?.chain().focus().undo().run()} title="Отменить Ctrl+Z">↶</button>
+        <button className="icon-button" disabled={!editor?.can().redo()} onClick={()=>editor?.chain().focus().redo().run()} title="Повторить Ctrl+Shift+Z">↷</button>
+        <div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
+        <button className="icon-button" title="Панель типов блоков" onClick={()=>setFormatOpen(v=>!v)}>≡</button>
+        <button className="icon-button" title="Два вида F2" onClick={()=>setSplit(v=>!v)}>▥</button>
+        <button className="icon-button" title="Поиск и замена Ctrl+F" onClick={()=>setSearchOpen(v=>!v)}>⌕</button>
+        <button className="icon-button" title="Заметки и справочники" onClick={()=>setInspectorOpen(v=>!v)}>☷</button>
+      </div>
+      {searchOpen&&<div className="editor-search"><input aria-label="Найти в сценарии" autoFocus placeholder="Найти…" value={query} onChange={e=>{setQuery(e.target.value);setMatchIndex(-1);}} onKeyDown={e=>{if(e.key==='Enter')moveMatch(e.shiftKey?-1:1);}}/><button className={caseSensitive?'on':''} title="Учитывать регистр" onClick={()=>setCaseSensitive(v=>!v)}>Aa</button><span>{Math.max(0,matchIndex+1)} / {occurrences.length}</span><button onClick={()=>moveMatch(-1)}>↑</button><button onClick={()=>moveMatch(1)}>↓</button><input aria-label="Заменить на" placeholder="Заменить на…" value={replacement} onChange={e=>setReplacement(e.target.value)}/><button onClick={()=>replace(false)}>Заменить</button><button onClick={()=>replace(true)}>Все</button><button title="Закрыть поиск" onClick={()=>setSearchOpen(false)}>×</button></div>}
+      <div className={`writing-area ${split?'split':''}`}><div className="page-scroll" ref={pageScroll}><div className="page-meta"><span>НЕПРЕРЫВНЫЙ СЦЕНАРИЙ</span><button className="page-fit" title="Масштаб листа" onClick={()=>setFit(v=>!v)}>{fit?'По ширине':'100%'} · {Math.round((fit?scale:1)*100)}%</button></div><article style={{zoom:fit?scale:1}} className={`screenplay continuous ${strict?'strict-format':''}`}><EditorContent editor={editor}/></article></div>
+        {split&&<div className="reference-pane"><div className="reference-heading">ВТОРОЙ ВИД</div><div className="reference-content">{project.blocks.map(b=><p key={b.id} className={`type-${b.type}`}>{b.text}</p>)}</div></div>}
+      </div>
+      <footer className="statusbar"><span>{statistics.words} слов · ≈ {statistics.pages} стр. · ≈ {statistics.minutes} мин.</span><span>Enter — следующий блок · Tab — тип · Backspace — объединить</span></footer>
+    </div>
+    {!zen&&<aside className="inspector screenplay-inspector">
+      {formatOpen&&<div className="inspector-section quick-types"><button onClick={()=>moveBlock(-1)}>↑ Предыдущий блок</button>{types.map((type,index)=><button className={selected?.type===type?'current':''} key={type} onClick={()=>setType(type)}><kbd>{index}</kbd>{BLOCK_LABELS[type]}</button>)}<button onClick={()=>moveBlock(1)}>↓ Следующий блок</button></div>}
+      <div className="inspector-section"><label>ОПИСАНИЕ СЦЕНЫ</label><textarea aria-label="Описание текущей сцены" disabled={!currentScene} value={currentScene?development.sceneCards[currentScene.id]?.synopsis??'':''} onChange={e=>currentScene&&onChange({...project,development:{...development,sceneCards:{...development.sceneCards,[currentScene.id]:{...development.sceneCards[currentScene.id],synopsis:e.target.value}}}})}/><button className="comment-submit" disabled={!currentScene||!development.sceneCards[currentScene.id]?.synopsis} onClick={()=>editor?.chain().focus().insertContent(development.sceneCards[currentScene!.id].synopsis).run()}>Вставить описание в текст ↗</button></div>
+      <div className="inspector-section"><label>ЗАМЕТКА К БЛОКУ</label><textarea aria-label="Заметка к блоку" value={selected?.note??''} onChange={e=>editor?.commands.updateAttributes('paragraph',{note:e.target.value})}/><label className="marker-label"><input type="checkbox" checked={Boolean(selected?.marker)} onChange={e=>editor?.commands.updateAttributes('paragraph',{marker:e.target.checked?'review':''})}/>Закладка для доработки</label></div>
+      {project.blocks.some(b=>b.marker)&&<div className="inspector-section review-bookmarks"><label>ЗАКЛАДКИ</label>{project.blocks.filter(b=>b.marker).map(block=><button key={block.id} onClick={()=>onActive(block.id)}>● {block.text.slice(0,55)||BLOCK_LABELS[block.type]}</button>)}</div>}
+      <div className="inspector-section"><label>КОММЕНТАРИИ</label>{project.comments.filter(c=>c.blockId===active).map(c=><div className="comment" key={c.id}><p>{c.text}</p><button title="Удалить комментарий" onClick={()=>onChange({...project,comments:project.comments.filter(x=>x.id!==c.id)})}>×</button></div>)}<textarea aria-label="Новый комментарий" value={comment} placeholder="Комментарий…" onChange={e=>setComment(e.target.value)}/><button className="comment-submit" disabled={!comment.trim()||!selected} onClick={()=>{onChange({...project,comments:[...project.comments,{id:crypto.randomUUID(),blockId:active,text:comment.trim(),createdAt:new Date().toISOString()}]});setComment('');}}>Добавить</button></div>
+      <div className="inspector-section dictionary"><select aria-label="Справочник автодополнения" value={dictionary} onChange={e=>{setDictionary(e.target.value as Dictionary);setCandidate('');setEditing(null);}}>{Object.entries(dictionaryLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select>
+        <div className="dictionary-items">{getSuggestions(project)[dictionary].map((item,index)=><div key={index}><button onClick={()=>{setCandidate(item);setEditing(index);}} title="Изменить вариант">{item}</button><button title="Вставить в сценарий" onClick={()=>editor?.chain().focus().insertContent(item+' ').run()}>↗</button><button title="Удалить вариант" onClick={()=>{const suggestions=getSuggestions(project);onChange({...project,development:{...development,suggestions:{...suggestions,[dictionary]:suggestions[dictionary].filter((_,i)=>i!==index)}}});}}>×</button></div>)}</div>
+        <input aria-label="Вариант автодополнения" placeholder="Новый вариант…" value={candidate} onChange={e=>setCandidate(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')updateDictionary();}}/><button className="comment-submit" onClick={updateDictionary}>{editing===null?'＋ Добавить вариант':'Сохранить изменение'}</button>
+      </div><button className="comment-submit inspector-section" onClick={onZen}>Режим фокуса · F5</button>
+    </aside>}
+    {suggestion&&<div className="autocomplete" role="listbox" aria-label="Автодополнение" style={{left:suggestion.x,top:suggestion.y}}>{suggestion.items.map((item,index)=><button role="option" aria-selected={index===suggestion.index} className={index===suggestion.index?'current':''} key={item} onMouseDown={e=>{e.preventDefault();if(editor)acceptSuggestion(editor,index);}}>{item}</button>)}<small>↑↓ выбрать · Enter/Tab вставить · Esc закрыть</small></div>}
+  </div>;
+}

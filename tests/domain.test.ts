@@ -40,6 +40,7 @@ describe('KIT Scenarist import', () => {
     expect(parseKitScript(xml)).toMatchObject([
       { id: 'scene-1', type: 'scene', text: 'ИНТ. КАФЕ & БАР', note: 'Персонажи сцены (KIT Scenarist): АННА' },
       { type: 'character', text: 'АННА' }, { type: 'dialogue', text: 'Привет & пока' },
+      { type: 'participants', text: 'АННА' },
     ]);
     expect(() => parseKitScript('<wrong/>')).toThrow();
   });
@@ -53,7 +54,7 @@ describe('KIT Scenarist import', () => {
       db.run('INSERT INTO research VALUES(1,101,?,?,0)', ['АННА', 'Доктор']);
       const project = projectFromKitDatabase(db);
       expect(project.title).toBe('Тест импорта');
-      expect(project.blocks).toHaveLength(3);
+      expect(project.blocks).toHaveLength(4);
       expect(project.characters[0]).toMatchObject({ name: 'АННА', description: 'Доктор' });
     } finally { db.close(); }
   });

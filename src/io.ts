@@ -3,6 +3,7 @@ import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { DOMParser } from '@xmldom/xmldom';
 import { AlignmentType, Document, Footer, Header, Packer, PageNumber, Paragraph, TextRun } from 'docx';
 import { createBlock, createProject, validateProject, type BlockType, type Project, type ScriptBlock } from './domain';
+import { getDevelopment, type Suggestions } from './development';
 
 export function exportProject(project: Project): string {
   return JSON.stringify({ format: 'kinokit', version: 1, project }, null, 2);
@@ -34,7 +35,8 @@ export async function importProject(file: File): Promise<Project> {
 const KIT_TYPES: Record<string, BlockType> = {
   scene_heading: 'scene', action: 'action', character: 'character', dialog: 'dialogue',
   dialogue: 'dialogue', lyrics: 'lyrics', parenthetical: 'parenthetical', title: 'title',
-  shot: 'action', transition: 'transition', scene_characters: 'action',
+  shot: 'action', transition: 'transition', scene_characters: 'participants',
+  note: 'note', textnote: 'textnote', text_note: 'textnote',
 };
 export function parseKitScript(xml: string): ScriptBlock[] {
   const errors: string[] = [];
@@ -53,7 +55,6 @@ export function parseKitScript(xml: string): ScriptBlock[] {
     if (element.tagName === 'scene_characters') {
       const scene = [...blocks].reverse().find(b => b.type === 'scene');
       if (scene) scene.note = `Персонажи сцены (KIT Scenarist): ${text}`;
-      continue;
     }
     const type = KIT_TYPES[element.tagName] ?? 'action';
     const block = createBlock(type, text);
@@ -70,16 +71,55 @@ function query(db: Database, sql: string): Record<string, unknown>[] {
   const result = db.exec(sql)[0];
   return result ? result.values.map(row => Object.fromEntries(result.columns.map((column, index) => [column, row[index]]))) : [];
 }
+// Qt rich-text fields carry HTML; import their readable text without embedding markup.
+function researchText(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  if (!/<(?:html|body|p|div|span|br)\b/i.test(value)) return value;
+  const normalized = value.replace(/<(?:style|script)\b[^>]*>[\s\S]*?<\/(?:style|script)>/gi,'')
+    .replace(/<br\s*\/?\s*>/gi, '\n').replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, '\n');
+  const markup = /<html\b/i.test(normalized) ? normalized : `<html><body>${normalized}</body></html>`;
+  const doc = new DOMParser({ onError: () => {} }).parseFromString(markup, 'text/html');
+  const body = doc.getElementsByTagName('body')[0];
+  return (body?.textContent ?? doc.documentElement?.textContent ?? '').replace(/\n{3,}/g, '\n\n').trim();
+}
 export function projectFromKitDatabase(db: Database): Project {
   const tables = new Set(query(db, "SELECT name FROM sqlite_master WHERE type='table'").map(r => r.name));
   if (!tables.has('scenario')) throw new Error('В базе отсутствует сценарий KIT Scenarist.');
   const rows = query(db, 'SELECT text FROM scenario WHERE is_draft=0 ORDER BY id LIMIT 1');
   if (!rows.length || typeof rows[0].text !== 'string') throw new Error('В базе отсутствует основной сценарий.');
-  const metadata = tables.has('scenario_data') ? query(db, "SELECT data_value FROM scenario_data WHERE data_name='name'") : [];
-  const project = createProject(typeof metadata[0]?.data_value === 'string' ? metadata[0].data_value : 'Импорт KIT Scenarist');
+  const metadata = Object.fromEntries((tables.has('scenario_data') ? query(db, 'SELECT data_name,data_value FROM scenario_data') : [])
+    .map(row => [String(row.data_name), researchText(row.data_value)]));
+  const project = createProject(metadata.name || 'Импорт KIT Scenarist');
+  const development = getDevelopment(project);
+  development.titlePage = { title: project.title, genre: metadata.genre || '', author: metadata.author || '',
+    additional: metadata.additional_info || '', contacts: metadata.contacts || '', year: metadata.year || '' };
+  development.logline = metadata.logline || '';
+  development.synopsis = metadata.synopsis || '';
+  const dictionaries: Array<[keyof Suggestions,string]> = [['scenePlaces','places'],['sceneTimes','times'],
+    ['sceneDays','scenary_days'],['characterStates','character_states'],['transitions','transitions']];
+  for (const [field,table] of dictionaries) {
+    if (!tables.has(table) || !development.suggestions) continue;
+    const values = query(db, `SELECT name FROM ${table} ORDER BY id`).map(row=>researchText(row.name)).filter(Boolean);
+    if (values.length) development.suggestions[field] = [...new Set(values)];
+  }
+  project.development = development;
   project.blocks = parseKitScript(rows[0].text);
-  if (tables.has('research')) project.characters = query(db, 'SELECT name, description FROM research WHERE type=101 ORDER BY sort_order,id')
-    .map(c => ({ id: crypto.randomUUID(), name: String(c.name ?? ''), description: String(c.description ?? '') }));
+  if (tables.has('research')) {
+    const entries = query(db, 'SELECT * FROM research ORDER BY sort_order,id');
+    project.characters = entries.filter(c => Number(c.type) === 101)
+      .map(c => ({ id: crypto.randomUUID(), name: researchText(c.name), description: researchText(c.description) }));
+    development.locations = entries.filter(c => Number(c.type) === 201)
+      .map(c => ({ id: crypto.randomUUID(), name: researchText(c.name), description: researchText(c.description) }));
+    // Preserve readable research items and links. Image blobs and empty category nodes are intentionally omitted.
+    development.documents = entries.filter(c => ![101,201].includes(Number(c.type)))
+      .flatMap(c => {
+        const text = researchText(c.description);
+        const url = typeof c.url === 'string' ? c.url : '';
+        const data = [text,url].filter(Boolean).join('\n\n');
+        return data ? [{ id: crypto.randomUUID(), name: researchText(c.name) || 'Материал KIT Scenarist',
+          mimeType: 'text/plain', data, size: new TextEncoder().encode(data).length, createdAt: project.updatedAt }] : [];
+      });
+  }
   if (tables.has('script_versions')) {
     for (const row of query(db, 'SELECT name, datetime, script_text FROM script_versions ORDER BY id')) {
       if (typeof row.script_text === 'string' && row.script_text.includes('<scenario')) {
@@ -89,7 +129,7 @@ export function projectFromKitDatabase(db: Database): Project {
       }
     }
   }
-  return project;
+  return validateProject(project);
 }
 export async function importKitspBytes(bytes: Uint8Array, wasmLocation = wasmUrl): Promise<Project> {
   if (new TextDecoder().decode(bytes.slice(0, 16)) !== 'SQLite format 3\0')
@@ -103,17 +143,30 @@ export async function importKitspBytes(bytes: Uint8Array, wasmLocation = wasmUrl
 
 const cm = (value: number) => Math.round(value * 567);
 function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptBlock): Paragraph[] {
-  const uppercase = block.type === 'scene' || block.type === 'character' || block.type === 'transition';
+  if (block.type === 'note' || block.type === 'textnote') return [];
+  const uppercase = ['scene','character','transition','participants'].includes(block.type);
   let text = uppercase ? block.text.toLocaleUpperCase('ru') : block.text;
   if (block.type === 'parenthetical' && text.trim() && !text.trim().startsWith('(')) text = `(${text.trim()})`;
   if (block.type === 'title') text = text.replace(/^\s*\(/, '').replace(/\)\s*$/, '');
   const indent = block.type === 'character' ? { left: cm(6.75) }
     : block.type === 'dialogue' || block.type === 'lyrics' ? { left: cm(3.75), right: cm(3.75) }
     : block.type === 'parenthetical' || block.type === 'title' ? { left: cm(5.5), right: cm(4.5) } : undefined;
+  const runs = block.runs?.length && block.runs.map(run=>run.text).join('') === block.text
+    ? block.runs.map(run=>({...run,text:uppercase?run.text.toLocaleUpperCase('ru'):run.text}))
+    : [{text,bold:block.bold,italic:block.italic,underline:block.underline}];
+  if (block.type === 'title') {
+    runs[0] = {...runs[0],text:runs[0].text.replace(/^\s*\(/,'')};
+    runs[runs.length-1] = {...runs[runs.length-1],text:runs[runs.length-1].text.replace(/\)\s*$/,'')};
+  }
+  if (block.type === 'parenthetical' && runs.map(run=>run.text).join('') !== text) {
+    runs[0] = {...runs[0],text:`(${runs[0].text.trimStart()}`};
+    runs[runs.length-1] = {...runs[runs.length-1],text:`${runs[runs.length-1].text.trimEnd()})`};
+  }
   const paragraph = new Paragraph({
-    children: text.split('\n').flatMap((line, index) => [new TextRun({ text: line, break: index ? 1 : undefined,
-      font: 'Courier New', size: 24, bold: !strict && block.bold, italics: !strict && block.italic,
-      underline: !strict && block.underline ? {} : undefined })]),
+    children: runs.flatMap(run => run.text.split('\n').map((line,index) => new TextRun({ text: line, break: index ? 1 : undefined,
+        font: 'Courier New', size: 24, bold: !strict && run.bold, italics: !strict && run.italic,
+        underline: !strict && run.underline ? {} : undefined,
+        highlight: !strict && 'highlight' in run && run.highlight ? 'yellow' : undefined }))),
     indent, alignment: block.type === 'transition' ? AlignmentType.RIGHT : AlignmentType.LEFT,
     spacing: { before: ['scene', 'action', 'transition', 'title'].includes(block.type)
       || (block.type === 'character' && previous && ['action', 'dialogue', 'lyrics'].includes(previous.type)) ? 240 : 0, after: 0, line: 240 },
@@ -123,8 +176,18 @@ function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptB
   return block.type === 'title' ? [new Paragraph({ text: 'ТИТР:', spacing: { before: 240, after: 240 }, keepNext: true }), paragraph] : [paragraph];
 }
 export function createDocxDocument(project: Project): Document {
+  const title = getDevelopment(project).titlePage;
+  const titlePage = [
+    new Paragraph({ text: title.title || project.title, alignment: AlignmentType.CENTER, spacing: { before: cm(6), after: 480 } }),
+    ...[title.genre, title.author, title.additional].filter(Boolean).map(text => new Paragraph({ text, alignment: AlignmentType.CENTER, spacing: { after: 240 } })),
+    ...title.contacts.split('\n').filter(Boolean).map(text => new Paragraph({ text, spacing: { after: 120 } })),
+    ...(title.year ? [new Paragraph({ text: title.year, alignment: AlignmentType.CENTER, spacing: { before: 480 } })] : []),
+  ];
   return new Document({ styles: { default: { document: { run: { font: 'Courier New', size: 24 } } } },
     sections: [{ properties: { page: { size: { width: cm(21), height: cm(29.7) },
+      margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5) } } },
+      children: titlePage },
+    { properties: { page: { pageNumbers: { start: 1 }, size: { width: cm(21), height: cm(29.7) },
       margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5), header: cm(1.25) } } },
       headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
         children: [new TextRun({ children: [PageNumber.CURRENT], font: 'Courier New', size: 24 })] })] }) },

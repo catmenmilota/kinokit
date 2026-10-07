@@ -11,13 +11,19 @@ if errorlevel 1 (
   echo npm is not available in PATH.
   exit /b 1
 )
-echo [1/2] Installing locked dependencies...
+echo [1/2] Checking dependencies...
+if exist node_modules (
+  call npm ls --depth=0 >nul 2>nul
+  if not errorlevel 1 goto :build
+)
+echo Installing locked dependencies. Stop the dev server first if installation reports a locked file.
 if exist package-lock.json (
   call npm ci
 ) else (
   call npm install
 )
 if errorlevel 1 goto :failed
+:build
 echo [2/2] Building KinoKIT web application...
 call npm run build
 if errorlevel 1 goto :failed

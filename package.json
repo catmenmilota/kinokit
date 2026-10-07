@@ -11,6 +11,12 @@
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
+    "@tiptap/core": "^3.31.4",
+    "@tiptap/extension-highlight": "^3.31.4",
+    "@tiptap/extension-paragraph": "^3.31.4",
+    "@tiptap/pm": "^3.31.4",
+    "@tiptap/react": "^3.31.4",
+    "@tiptap/starter-kit": "^3.31.4",
     "@xmldom/xmldom": "^0.9.12",
     "docx": "^9.5.1",
     "react": "^19.1.1",

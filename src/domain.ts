@@ -1,22 +1,31 @@
+import { validateDevelopment, type DevelopmentData } from './development';
+import { characterKey, validateProduction, type ProductionData } from './production';
+
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
   dialogue: 'Реплика', lyrics: 'Лирика', parenthetical: 'Ремарка', title: 'Титр', transition: 'Переход',
+  participants: 'Участники сцены', note: 'Примечание', textnote: 'Заметка по тексту',
 } as const;
 export type BlockType = keyof typeof BLOCK_LABELS;
 export const NEXT_BLOCK_TYPE: Record<BlockType, BlockType> = {
   scene: 'action', action: 'action', character: 'dialogue', dialogue: 'character',
   lyrics: 'lyrics', parenthetical: 'dialogue', title: 'action', transition: 'scene',
+  participants: 'action', note: 'action', textnote: 'action',
 };
+export interface ScriptRun { text: string; bold?: boolean; italic?: boolean; underline?: boolean; highlight?: boolean }
 export interface ScriptBlock {
   id: string; type: BlockType; text: string; bold?: boolean; italic?: boolean;
-  underline?: boolean; note?: string; marker?: string;
+  underline?: boolean; note?: string; marker?: string; runs?: ScriptRun[];
 }
 export interface Comment { id: string; blockId: string; text: string; createdAt: string }
-export interface Character { id: string; name: string; description: string }
+export interface Character {
+  id: string; name: string; description: string; sourceBlockId?: string; autoCreated?: boolean;
+}
 export interface Version { id: string; name: string; createdAt: string; blocks: ScriptBlock[] }
 export interface Project {
   id: string; title: string; blocks: ScriptBlock[]; comments: Comment[];
   characters: Character[]; versions: Version[]; updatedAt: string; strictFormatting?: boolean;
+  development?: DevelopmentData; production?: ProductionData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
   return { id: crypto.randomUUID(), type, text };
@@ -24,6 +33,89 @@ export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock 
 export function createProject(title = 'Новый сценарий'): Project {
   return { id: crypto.randomUUID(), title, blocks: [createBlock('scene')], comments: [],
     characters: [], versions: [], updatedAt: new Date().toISOString(), strictFormatting: true };
+}
+export function normalizeCharacterName(name: string): string { return characterKey(name); }
+/** Rename a character everywhere while keeping dialogue cue states and production assignments. */
+export function renameCharacter(project: Project, id: string, name: string): Project {
+  const card = project.characters.find(character => character.id === id);
+  const nextName = normalizeCharacterName(name);
+  if (!card || !nextName) return project;
+  const oldName = normalizeCharacterName(card.name);
+  const renameCue = (text: string): string => {
+    if (!oldName || normalizeCharacterName(text) !== oldName) return text;
+    const states = text.match(/(\s*(?:\([^)]*\)\s*)+)$/)?.[1] ?? '';
+    return nextName + states;
+  };
+  const blocks = project.blocks.map(block => {
+    const text = block.type === 'character' ? renameCue(block.text)
+      : block.type === 'participants' ? block.text.split(/([,;\n])/).map(part => {
+        if (/^[,;\n]$/.test(part)) return part;
+        const renamed = renameCue(part);
+        if (renamed === part) return part;
+        const leading = part.match(/^\s*/)?.[0] ?? '';
+        const trailing = part.match(/\s*$/)?.[0] ?? '';
+        return leading + renamed.trim() + trailing;
+      }).join('') : block.text;
+    return text !== block.text ? { ...block, text, runs: undefined } : block;
+  });
+  return {
+    ...project, blocks,
+    characters: project.characters.map(character => character.id === id
+      ? { ...character, name, autoCreated: false, sourceBlockId: undefined } : character),
+    production: project.production ? { ...project.production, roster: project.production.roster.map(member =>
+      oldName && normalizeCharacterName(member.character) === oldName ? { ...member, character: nextName } : member) } : undefined,
+  };
+}
+/** Keep automatically discovered characters stable while a speaker cue is being edited. */
+export function synchronizeCharacters(project: Project): Project {
+  const cues = project.blocks.flatMap((block, index) => block.type === 'character'
+    && ['dialogue', 'parenthetical'].includes(project.blocks[index + 1]?.type ?? '')
+    && normalizeCharacterName(block.text)
+    ? [{ id: block.id, name: normalizeCharacterName(block.text) }] : []);
+  const cueById = new Map(cues.map(cue => [cue.id, cue]));
+  let cards = [...project.characters];
+  let changed = false;
+  for (const original of project.characters) {
+    const index = cards.findIndex(card => card.id === original.id);
+    const card = cards[index];
+    if (!card?.autoCreated || !card.sourceBlockId) continue;
+    const source = cueById.get(card.sourceBlockId);
+    if (!source) continue;
+    const oldName = normalizeCharacterName(card.name);
+    if (oldName === source.name) continue;
+    const otherOldCue = cues.find(cue => cue.id !== source.id && cue.name === oldName);
+    if (otherOldCue) {
+      cards[index] = { ...card, sourceBlockId: otherOldCue.id };
+      changed = true;
+      continue;
+    }
+    const targetIndex = cards.findIndex(other => other.id !== card.id && normalizeCharacterName(other.name) === source.name);
+    if (targetIndex >= 0) {
+      const target = cards[targetIndex];
+      const extra = card.description.trim();
+      const description = extra && !target.description.includes(card.description)
+        ? [target.description, card.description].filter(Boolean).join('\n\n') : target.description;
+      cards[targetIndex] = { ...target, description };
+      cards = cards.filter(other => other.id !== card.id);
+    } else {
+      cards[index] = { ...card, name: source.name };
+    }
+    changed = true;
+  }
+  for (const cue of cues) {
+    const index = cards.findIndex(card => normalizeCharacterName(card.name) === cue.name);
+    if (index < 0) {
+      cards.push({ id: crypto.randomUUID(), name: cue.name, description: '', sourceBlockId: cue.id, autoCreated: true });
+      changed = true;
+    } else {
+      const card = cards[index];
+      if (card.autoCreated && (!card.sourceBlockId || cueById.get(card.sourceBlockId)?.name !== cue.name)) {
+        cards[index] = { ...card, sourceBlockId: cue.id };
+        changed = true;
+      }
+    }
+  }
+  return changed ? { ...project, characters: cards } : project;
 }
 export function getScenes(blocks: ScriptBlock[]) {
   return blocks.flatMap((block, blockIndex) => block.type === 'scene'
@@ -53,6 +145,9 @@ function validBlocks(value: unknown): value is ScriptBlock[] {
     if (!object(b) || typeof b.id !== 'string' || !b.id || ids.has(b.id)
       || typeof b.text !== 'string' || typeof b.type !== 'string' || !Object.hasOwn(BLOCK_LABELS, b.type)) return false;
     ids.add(b.id);
+    if (b.runs !== undefined && (!Array.isArray(b.runs) || !b.runs.every(run => object(run) && typeof run.text === 'string'
+      && ['bold', 'italic', 'underline', 'highlight'].every(key => run[key] === undefined || typeof run[key] === 'boolean'))
+      || b.runs.map(run => run.text).join('') !== b.text)) return false;
     return ['bold', 'italic', 'underline'].every(k => b[k] === undefined || typeof b[k] === 'boolean')
       && ['note', 'marker'].every(k => b[k] === undefined || typeof b[k] === 'string');
   });
@@ -66,9 +161,14 @@ export function validateProject(value: unknown): Project {
   const ids = new Set(value.blocks.map(b => b.id));
   if (!value.comments.every(c => object(c) && typeof c.id === 'string' && typeof c.blockId === 'string'
     && ids.has(c.blockId) && typeof c.text === 'string' && typeof c.createdAt === 'string')
-    || !value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string')
+    || !value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
+      && (c.sourceBlockId === undefined || typeof c.sourceBlockId === 'string')
+      && (c.autoCreated === undefined || typeof c.autoCreated === 'boolean'))
     || !value.versions.every(v => object(v) && typeof v.id === 'string' && typeof v.name === 'string'
       && typeof v.createdAt === 'string' && validBlocks(v.blocks)))
     throw new Error('В проекте повреждены комментарии, персонажи или версии.');
-  return structuredClone(value) as unknown as Project;
+  const project = structuredClone(value) as unknown as Project;
+  if (value.development !== undefined) project.development = validateDevelopment(value.development);
+  if (value.production !== undefined) project.production = validateProduction(value.production);
+  return project;
 }
