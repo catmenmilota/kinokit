@@ -8,6 +8,7 @@ export interface ScheduledScene {
 export interface ScheduledShot {
   shotId: string; sourceDescription: string; sourceSignature: string; start: string; end: string; notes: string;
 }
+export interface LunchSlot { start: string; end: string; notes: string }
 export interface ShootDay {
   id: string; date: string; start: string; end: string; location: string; address: string; notes: string;
   scenes: ScheduledScene[]; callOverrides: Record<string, string>; callNotes: string;
@@ -15,6 +16,7 @@ export interface ShootDay {
   equipment?: DayEquipment[];
   locationRentals?: DayLocationRental[];
   shots?: ScheduledShot[];
+  lunch?: LunchSlot;
 }
 export interface DayEquipment { equipmentId: string; quantity: number }
 export interface DayLocationRental { locationId: string; quantity: number }
@@ -219,14 +221,40 @@ export function productionCost(project: Project): number {
   const scenes = productionScenes(project);
   return data.days.reduce((sum, day) => sum + dayCost(day, data, scenes).total, 0);
 }
+function clockMinutes(value: string): number | null {
+  const match = /^(\d{2}):(\d{2})$/.exec(value);
+  return match && Number(match[1]) < 24 && Number(match[2]) < 60 ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
 export function shiftHours(start: string, end: string): number {
-  const minutes = (value: string) => {
-    const match = /^(\d{2}):(\d{2})$/.exec(value);
-    return match && Number(match[1]) < 24 && Number(match[2]) < 60 ? Number(match[1]) * 60 + Number(match[2]) : null;
-  };
-  const from = minutes(start); const to = minutes(end);
+  const from = clockMinutes(start); const to = clockMinutes(end);
   if (from === null || to === null) return 0;
   return ((to - from + 1440) % 1440) / 60;
+}
+export function getLunchWarning(day: ShootDay): string {
+  if (!day.lunch) return '';
+  const shiftStart = clockMinutes(day.start);
+  const shiftDuration = Math.round(shiftHours(day.start, day.end) * 60);
+  if (shiftStart === null || shiftDuration === 0) return 'Укажите начало и конец смены, чтобы учесть обед.';
+  const lunchStart = clockMinutes(day.lunch.start); const lunchEnd = clockMinutes(day.lunch.end);
+  if (lunchStart === null || lunchEnd === null) return 'Укажите начало и конец обеда.';
+  const duration = ((lunchEnd - lunchStart + 1440) % 1440);
+  if (!duration) return 'Начало и конец обеда совпадают. Укажите длительность перерыва.';
+  const absoluteStart = lunchStart < shiftStart ? lunchStart + 1440 : lunchStart;
+  if (absoluteStart < shiftStart || absoluteStart + duration > shiftStart + shiftDuration)
+    return 'Обед должен целиком находиться внутри смены. Проверьте время и порядок начала и конца.';
+  return '';
+}
+export function getLunchHours(day: ShootDay): number {
+  if (!day.lunch || getLunchWarning(day)) return 0;
+  return Math.max(0, Math.min(shiftHours(day.start, day.end), shiftHours(day.lunch.start, day.lunch.end)));
+}
+export function createLunchSlot(day: ShootDay): LunchSlot {
+  const from = clockMinutes(day.start); const duration = Math.round(shiftHours(day.start, day.end) * 60);
+  if (from === null || !duration) return { start: '13:00', end: '14:00', notes: '' };
+  const length = Math.min(60, duration);
+  const start = from + Math.floor((duration - length) / 2);
+  const clock = (value: number) => `${String(Math.floor((value % 1440) / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
+  return { start: clock(start), end: clock(start + length), notes: '' };
 }
 export function getProductionStatistics(project: Project) {
   const data = project.production ?? emptyProduction();
@@ -265,6 +293,8 @@ export function getProductionStatistics(project: Project) {
     equipmentSelectedUnits: data.days.reduce((sum, day) => sum + equipmentForDay(day, data).reduce((n, item) => n + item.quantity, 0), 0),
     locationRentalUnits: data.days.reduce((sum, day) => sum + locationsForDay(day, data).reduce((n, location) => n + location.quantity, 0), 0),
     totalHours: Math.round(data.days.reduce((sum, day) => sum + shiftHours(day.start, day.end), 0) * 100) / 100,
+    lunchHours: Math.round(data.days.reduce((sum, day) => sum + getLunchHours(day), 0) * 100) / 100,
+    workingHours: Math.round(data.days.reduce((sum, day) => sum + Math.max(0, shiftHours(day.start, day.end) - getLunchHours(day)), 0) * 100) / 100,
     dateStart: dates[0] ?? '', dateEnd: dates[dates.length - 1] ?? '', budget,
   };
 }
@@ -289,6 +319,7 @@ export function validateProduction(value: unknown): ProductionData {
       if (!record(ref) || !strings(ref, ['blockId', 'sourceTitle', 'sourceSignature', 'start', 'end', 'notes']) || ids.has(ref.blockId as string)) return false;
       ids.add(ref.blockId as string); return true;
     }) && record(day.callOverrides) && Object.values(day.callOverrides).every(v => typeof v === 'string')
+    && (day.lunch === undefined || (record(day.lunch) && strings(day.lunch, ['start', 'end', 'notes'])))
     && (day.equipment === undefined || (Array.isArray(day.equipment)
       && day.equipment.every(ref => record(ref) && typeof ref.equipmentId === 'string' && !!ref.equipmentId && amount(ref.quantity))
       && new Set(day.equipment.map(ref => ref.equipmentId)).size === day.equipment.length))
@@ -328,6 +359,12 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       ['Смена', `${day.start || '—'} — ${day.end || '—'}`], ['Локация', day.location || '—'],
       ['Адрес', day.address || '—'], ['Примечания', day.notes || '—'],
     ] });
+    if (day.lunch) {
+      const warning = getLunchWarning(day);
+      sections.push({ heading: 'Обед', rows: [['Время перерыва', `${day.lunch.start || '—'} — ${day.lunch.end || '—'}`],
+        ['Примечания', day.lunch.notes || '—'], ['Длительность, часов', String(getLunchHours(day))],
+        ...(warning ? [['Проверьте время', `${warning} Перерыв не вычтен из рабочего времени.`]] : [])] });
+    }
     sections.push({ heading: 'Сцены', rows: [['№', 'Время', 'Сцена', 'Примечания'], ...day.scenes.map(ref => {
       const scene = scenes.find(s => s.blockId === ref.blockId);
       const status = sceneStatus(ref, scenes);

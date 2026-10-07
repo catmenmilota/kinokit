@@ -1,7 +1,7 @@
 import type { Project } from './domain';
 
 export interface StoryboardImage { id: string; name: string; mimeType: string; data: string; size: number }
-export interface DirectorColumn { id: string; name: string }
+export interface DirectorColumn { id: string; name: string; kind?: 'dialogue' }
 export interface DirectorShot {
   id: string;
   sceneId: string | null;
@@ -30,6 +30,50 @@ export function defaultDirector(): DirectorData { return { shots: [], columns: [
 export function getDirector(project: Project): DirectorData { return structuredClone(project.director ?? defaultDirector()); }
 export function createDirectorShot(sceneId: string | null = null): DirectorShot {
   return { id: crypto.randomUUID(), sceneId, description: '', framing: '', camera: '', movement: '', sound: '', duration: 0, storyboards: [], cells: {} };
+}
+/** Insert a manual frame without sharing or duplicating a screenplay source block ID. */
+export function insertDirectorShotAfter(project: Project, afterShotId: string, shot: DirectorShot): Project {
+  const director = getDirector(project);
+  const index = director.shots.findIndex(item => item.id === afterShotId);
+  if (index < 0 || director.shots.some(item => item.id === shot.id)) return project;
+  director.shots.splice(index + 1, 0, { ...shot, sceneId: director.shots[index].sceneId });
+  return { ...project, director };
+}
+/** Dialogue is live data. Manual frames use their whole scene; missing sources stay empty. */
+export function getDirectorCell(project: Project, shot: DirectorShot, column: DirectorColumn): string {
+  if (column.kind !== 'dialogue') return shot.cells[column.id] ?? '';
+  let from: number; let to: number;
+  if (shot.sourceBlockId) {
+    const source = project.blocks.findIndex(block => block.id === shot.sourceBlockId && block.type === 'action');
+    if (source < 0) return '';
+    from = source + 1;
+    const boundary = project.blocks.findIndex((block, index) => index >= from && (block.type === 'action' || block.type === 'scene'));
+    to = boundary < 0 ? project.blocks.length : boundary;
+  } else {
+    const scene = project.blocks.findIndex(block => block.id === shot.sceneId && block.type === 'scene');
+    if (scene < 0) return '';
+    from = scene + 1;
+    const boundary = project.blocks.findIndex((block, index) => index >= from && block.type === 'scene');
+    to = boundary < 0 ? project.blocks.length : boundary;
+  }
+  let character = '';
+  // A dialogue can resume after an action without repeating the preceding character cue.
+  for (const block of project.blocks.slice(0, from)) {
+    if (block.type === 'scene') character = '';
+    else if (block.type === 'character') character = block.text.trim();
+  }
+  const result: string[] = []; let announcedCharacter = '';
+  for (const block of project.blocks.slice(from, to)) {
+    if (block.type === 'character') { character = block.text.trim(); announcedCharacter = ''; continue; }
+    if (!['dialogue', 'parenthetical', 'lyrics'].includes(block.type) || !block.text.trim()) continue;
+    if (character && character !== announcedCharacter) {
+      if (result.length) result.push('');
+      result.push(character); announcedCharacter = character;
+    }
+    const text = block.type === 'parenthetical' && !block.text.trim().startsWith('(') ? `(${block.text})` : block.text;
+    result.push(text);
+  }
+  return result.join('\n');
 }
 export function sourceActions(project: Project) {
   let sceneId: string | null = null;
@@ -122,7 +166,8 @@ export function validateDirector(value: unknown): DirectorData {
   const shotIds = new Set<string>(); const sourceIds = new Set<string>(); const columnIds = new Set<string>(); const imageIds = new Set<string>();
   let imageBytes = 0;
   if (!value.columns.every(column => {
-    if (!object(column) || !strings(column, ['id', 'name']) || !column.id || columnIds.has(column.id as string)) return false;
+    if (!object(column) || !strings(column, ['id', 'name']) || !column.id || columnIds.has(column.id as string)
+      || (column.kind !== undefined && column.kind !== 'dialogue')) return false;
     columnIds.add(column.id as string); return true;
   })) return invalid();
   if (!value.shots.every(shot => {

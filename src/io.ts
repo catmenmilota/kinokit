@@ -142,7 +142,7 @@ export async function importKitspBytes(bytes: Uint8Array, wasmLocation = wasmUrl
 }
 
 const cm = (value: number) => Math.round(value * 567);
-function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptBlock): Paragraph[] {
+function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptBlock, justify = true): Paragraph[] {
   if (block.type === 'note' || block.type === 'textnote') return [];
   const uppercase = ['scene','character','transition','participants'].includes(block.type);
   let text = uppercase ? block.text.toLocaleUpperCase('ru') : block.text;
@@ -167,7 +167,7 @@ function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptB
         font: 'Courier New', size: 24, bold: !strict && run.bold, italics: !strict && run.italic,
         underline: !strict && run.underline ? {} : undefined,
         highlight: !strict && 'highlight' in run && run.highlight ? 'yellow' : undefined }))),
-    indent, alignment: block.type === 'transition' ? AlignmentType.RIGHT : AlignmentType.LEFT,
+    indent, alignment: block.type === 'transition' ? AlignmentType.RIGHT : justify && ['action','dialogue','lyrics'].includes(block.type) ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
     spacing: { before: ['scene', 'action', 'transition', 'title'].includes(block.type)
       || (block.type === 'character' && previous && ['action', 'dialogue', 'lyrics'].includes(previous.type)) ? 240 : 0, after: 0, line: 240 },
     keepNext: ['scene', 'character', 'parenthetical'].includes(block.type),
@@ -192,7 +192,7 @@ export function createDocxDocument(project: Project): Document {
       headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
         children: [new TextRun({ children: [PageNumber.CURRENT], font: 'Courier New', size: 24 })] })] }) },
       footers: { default: new Footer({ children: [] }) },
-      children: project.blocks.flatMap((block, index) => scriptParagraph(block, project.strictFormatting !== false, project.blocks[index - 1])) }] });
+      children: project.blocks.flatMap((block, index) => scriptParagraph(block, project.strictFormatting !== false, project.blocks[index - 1], project.scriptAlignment !== 'left')) }] });
 }
 export async function exportDocx(project: Project): Promise<void> {
   download(await Packer.toBlob(createDocxDocument(project)), `${filename(project.title)}.docx`);

@@ -1,5 +1,5 @@
-:root{color-scheme:dark}
-:root[data-theme=light]{color-scheme:light;background:#edf3f5;color:#19333f}
+:root{color-scheme:dark;--surface-input:#0c1317;--surface-panel:#11191f;--border-color:#35434f;--text-primary:#dcebf1;--text-muted:#adc4ce}
+:root[data-theme=light]{color-scheme:light;background:#edf3f5;color:#19333f;--surface-input:#f7fbfc;--surface-panel:#fff;--border-color:#91adbb;--text-primary:#142f41;--text-muted:#385665}
 [data-theme=light] .app,[data-theme=light] .app .main{background:#edf3f5;color:#19333f}
 [data-theme=light] .app .topbar,[data-theme=light] .app .sidebar,[data-theme=light] .app .inspector{background:#f7fbfc;border-color:#c9dce3;color:#19333f}
 [data-theme=light] .app .toolbar,[data-theme=light] .app .statusbar,[data-theme=light] .editor-search{background:#e3eef2;border-color:#c3d8e1;color:#274957}
@@ -31,3 +31,15 @@
 .budget-stats{margin-top:24px}.budget-stats h2{font-size:17px}.statistics-table{width:100%;border-collapse:collapse;font-size:12px}.statistics-table th,.statistics-table td{text-align:left;padding:10px;border-bottom:1px solid #29424e}.statistics-table th{color:#72bfce}.statistics-table td:last-child{text-align:right}
 [data-theme=light] .statistics-table th{color:#087d92}[data-theme=light] .statistics-table th,[data-theme=light] .statistics-table td{border-color:#c4d9e2}
 @media print{.theme-switch{display:none!important}}
+[data-theme=light] .app .director-panel :is(p,small,label,summary,figcaption,b),[data-theme=light] .app .director-frame-cell>b,[data-theme=light] .app .director-caption,[data-theme=light] .app .shot-scene-selector,[data-theme=light] .app .shot-source-details{color:var(--text-primary)}
+[data-theme=light] .app .director-panel :is(.shot-order button,.shot-source-details button,.storyboard-add,.director-column-row>button,.director-notice>button,.director-ignored button){color:#164e66;border-color:#8facba;background:#e4eef3}
+[data-theme=light] .app .shot-source-state{color:#174f65;background:#dcebf1}
+[data-theme=light] .app .shot-source-state.changed{color:#734000;background:#fce9c5}
+[data-theme=light] .app .shot-source-state.deleted{color:#842b32;background:#f9dde0}
+[data-theme=light] .app .shot-source-state.manual{color:#384b70;background:#e5e9f6}
+[data-theme=light] .app .production-panel :is(p,small,span,th){opacity:1!important;color:var(--text-primary)}
+[data-theme=light] .app .toolbar .on{color:#10455b!important;background:#bfdee8!important}
+[data-theme=light] .app .storyboard-modal>div{background:#f7fbfc;border-color:#91adbb}
+[data-theme=light] .app .storyboard-modal header,[data-theme=light] .app .storyboard-modal header :is(a,button){color:#19333f}
+[data-theme=light] .app .development-panel :is(h2,h3,p,label,small),[data-theme=light] .app .eyebrow,[data-theme=light] .app .nav-group-label,[data-theme=light] .app .comment-submit,[data-theme=light] .app .scene-participants p,[data-theme=light] .app .version-row small,[data-theme=light] .app .character-card .card-bottom{color:var(--text-primary)}
+.scene-participants p{font-size:11px;line-height:1.7;color:var(--text-muted);overflow-wrap:anywhere}

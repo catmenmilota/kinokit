@@ -26,6 +26,7 @@ export interface Version { id: string; name: string; createdAt: string; blocks: 
 export interface Project {
   id: string; title: string; blocks: ScriptBlock[]; comments: Comment[];
   characters: Character[]; versions: Version[]; updatedAt: string; strictFormatting?: boolean;
+  scriptAlignment?: 'left' | 'justify';
   development?: DevelopmentData; production?: ProductionData; director?: DirectorData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
@@ -157,7 +158,8 @@ export function validateProject(value: unknown): Project {
   if (!object(value) || typeof value.id !== 'string' || !value.id || typeof value.title !== 'string'
     || typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))
     || !validBlocks(value.blocks) || !Array.isArray(value.comments) || !Array.isArray(value.characters)
-    || !Array.isArray(value.versions) || (value.strictFormatting !== undefined && typeof value.strictFormatting !== 'boolean'))
+    || !Array.isArray(value.versions) || (value.strictFormatting !== undefined && typeof value.strictFormatting !== 'boolean')
+    || (value.scriptAlignment !== undefined && value.scriptAlignment !== 'left' && value.scriptAlignment !== 'justify'))
     throw new Error('Файл не содержит корректный проект KinoKIT.');
   const ids = new Set(value.blocks.map(b => b.id));
   if (!value.comments.every(c => object(c) && typeof c.id === 'string' && typeof c.blockId === 'string'

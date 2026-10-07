@@ -5,7 +5,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Paragraph from '@tiptap/extension-paragraph';
 import Highlight from '@tiptap/extension-highlight';
 import { Plugin } from '@tiptap/pm/state';
-import { BLOCK_LABELS, NEXT_BLOCK_TYPE, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun } from './domain';
+import { BLOCK_LABELS, NEXT_BLOCK_TYPE, createBlock, normalizeCharacterName, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun } from './domain';
 import { DEFAULT_BLOCK_STYLES, getDevelopment, getSuggestions, parsedSceneLocation } from './development';
 import './screenplay.css';
 import './print-title.css';
@@ -157,7 +157,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     const container=pageScroll.current;if(!container)return;
     const resize=new ResizeObserver(()=>{
       const style=getComputedStyle(container);const available=container.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
-      setScale(Math.min(1,Math.max(.25,available/794)));
+      setScale(Math.max(.25,available/794));
     });resize.observe(container);return()=>resize.disconnect();
   },[split]);
   const occurrences=editor&&query?(()=>{
@@ -197,6 +197,18 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     onChange({...project,development:{...development,suggestions:{...suggestions,[dictionary]:list}}});setCandidate('');setEditing(null);
   };
   const statistics=getStatistics(project);const currentScene=getScenes(project.blocks).filter(s=>s.blockIndex<=project.blocks.findIndex(b=>b.id===active)).at(-1);
+  const sceneStart=currentScene?.blockIndex??-1;
+  const nextScene=project.blocks.findIndex((block,index)=>index>sceneStart&&block.type==='scene');
+  const sceneBlocks=sceneStart<0?[]:project.blocks.slice(sceneStart+1,nextScene<0?undefined:nextScene);
+  const participantBlock=sceneBlocks.find(block=>block.type==='participants');
+  const sceneCharacters=[...new Set(sceneBlocks.flatMap(block=>block.type==='character'?[normalizeCharacterName(block.text)]:block.type==='participants'?block.text.split(/[,;\n]+/).map(normalizeCharacterName):[]).filter(Boolean))];
+  const writeParticipants=(text:string)=>{
+    if(!currentScene)return;
+    const blocks=[...project.blocks];
+    if(participantBlock){const index=blocks.findIndex(block=>block.id===participantBlock.id);blocks[index]={...participantBlock,text,runs:undefined};}
+    else blocks.splice(sceneStart+1,0,createBlock('participants',text));
+    onChange({...project,blocks});
+  };
   return <div className={`script-workspace ${zen?'script-zen':''} ${inspectorOpen?'inspector-open':''}`}>
     <div className="script-main">
       <div className="toolbar">
@@ -209,21 +221,21 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleHighlight().run()} title="Выделить маркером">▰</button>
         <button className="icon-button" disabled={!editor?.can().undo()} onClick={()=>editor?.chain().focus().undo().run()} title="Отменить Ctrl+Z">↶</button>
         <button className="icon-button" disabled={!editor?.can().redo()} onClick={()=>editor?.chain().focus().redo().run()} title="Повторить Ctrl+Shift+Z">↷</button>
-        <div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
+        <button className="format-button" aria-pressed={(project.scriptAlignment??'justify')==='justify'} title="Текст по ширине" onClick={()=>onChange({...project,scriptAlignment:(project.scriptAlignment??'justify')==='justify'?'left':'justify'})}>☰</button><div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
         <button className="icon-button" title="Панель типов блоков" onClick={()=>{setFormatOpen(v=>!v);setInspectorOpen(true);}}>≡</button>
         <button className="icon-button" title="Два вида F2" onClick={()=>setSplit(v=>!v)}>▥</button>
         <button className="icon-button" title="Поиск и замена Ctrl+F" onClick={()=>setSearchOpen(v=>!v)}>⌕</button>
         <button className="icon-button" title="Заметки и справочники" onClick={()=>setInspectorOpen(v=>!v)}>☷</button>
       </div>
       {searchOpen&&<div className="editor-search"><input aria-label="Найти в сценарии" autoFocus placeholder="Найти…" value={query} onChange={e=>{setQuery(e.target.value);setMatchIndex(-1);}} onKeyDown={e=>{if(e.key==='Enter')moveMatch(e.shiftKey?-1:1);}}/><button className={caseSensitive?'on':''} title="Учитывать регистр" onClick={()=>setCaseSensitive(v=>!v)}>Aa</button><span>{Math.max(0,matchIndex+1)} / {occurrences.length}</span><button onClick={()=>moveMatch(-1)}>↑</button><button onClick={()=>moveMatch(1)}>↓</button><input aria-label="Заменить на" placeholder="Заменить на…" value={replacement} onChange={e=>setReplacement(e.target.value)}/><button onClick={()=>replace(false)}>Заменить</button><button onClick={()=>replace(true)}>Все</button><button title="Закрыть поиск" onClick={()=>setSearchOpen(false)}>×</button></div>}
-      <div className={`writing-area ${split?'split':''}`}><div className="page-scroll" ref={pageScroll}><div className="page-meta"><span>НЕПРЕРЫВНЫЙ СЦЕНАРИЙ</span><button className="page-fit" title="Масштаб листа" onClick={()=>setFit(v=>!v)}>{fit?'По ширине':'100%'} · {Math.round((fit?scale:1)*100)}%</button></div><section className="print-title-page" aria-label="Титульная страница сценария"><div className="print-title-page-center"><h1>{development.titlePage.title||project.title}</h1>{development.titlePage.genre&&<p>{development.titlePage.genre}</p>}{development.titlePage.author&&<p>{development.titlePage.author}</p>}{development.titlePage.additional&&<p className="print-title-page-additional">{development.titlePage.additional}</p>}</div><footer><div className="print-title-page-contacts">{development.titlePage.contacts}</div><span className="print-title-page-year">{development.titlePage.year}</span></footer></section><article style={{zoom:fit?scale:1}} className={`screenplay continuous ${strict?'strict-format':''}`}><EditorContent editor={editor}/></article></div>
+      <div className={`writing-area ${split?'split':''}`}><div className="page-scroll" ref={pageScroll}><div className="page-meta"><span>НЕПРЕРЫВНЫЙ СЦЕНАРИЙ</span><button className="page-fit" title="Масштаб листа" onClick={()=>setFit(v=>!v)}>{fit?'Лист по ширине':'100%'} · {Math.round((fit?scale:1)*100)}%</button></div><section className="print-title-page" aria-label="Титульная страница сценария"><div className="print-title-page-center"><h1>{development.titlePage.title||project.title}</h1>{development.titlePage.genre&&<p>{development.titlePage.genre}</p>}{development.titlePage.author&&<p>{development.titlePage.author}</p>}{development.titlePage.additional&&<p className="print-title-page-additional">{development.titlePage.additional}</p>}</div><footer><div className="print-title-page-contacts">{development.titlePage.contacts}</div><span className="print-title-page-year">{development.titlePage.year}</span></footer></section><article data-text-align={project.scriptAlignment??'justify'} style={{zoom:fit?scale:1}} className={`screenplay continuous ${strict?'strict-format':''}`}><EditorContent editor={editor}/></article></div>
         {split&&<div className="reference-pane"><div className="reference-heading">ВТОРОЙ ВИД</div><div className="reference-content">{project.blocks.map(b=><p key={b.id} className={`type-${b.type}`}>{b.text}</p>)}</div></div>}
       </div>
       <footer className="statusbar"><span>{statistics.words} слов · ≈ {statistics.pages} стр. · ≈ {statistics.minutes} мин.</span><span>Enter — следующий блок · Tab — тип · Backspace — объединить</span></footer>
     </div>
     {!zen&&<aside className="inspector screenplay-inspector">
       {formatOpen&&<div className="inspector-section quick-types"><button onClick={()=>moveBlock(-1)}>↑ Предыдущий блок</button>{types.map((type,index)=><button className={selected?.type===type?'current':''} key={type} onClick={()=>setType(type)}><kbd>{index}</kbd>{BLOCK_LABELS[type]}</button>)}<button onClick={()=>moveBlock(1)}>↓ Следующий блок</button></div>}
-      <div className="inspector-section"><label>ОПИСАНИЕ СЦЕНЫ</label><textarea aria-label="Описание текущей сцены" disabled={!currentScene} value={currentScene?development.sceneCards[currentScene.id]?.synopsis??'':''} onChange={e=>currentScene&&onChange({...project,development:{...development,sceneCards:{...development.sceneCards,[currentScene.id]:{...development.sceneCards[currentScene.id],synopsis:e.target.value}}}})}/><button className="comment-submit" disabled={!currentScene||!development.sceneCards[currentScene.id]?.synopsis} onClick={()=>editor?.chain().focus().insertContent({type:'text',text:development.sceneCards[currentScene!.id].synopsis}).run()}>Вставить описание в текст ↗</button></div>
+      <div className="inspector-section scene-participants"><label>ПЕРСОНАЖИ СЦЕНЫ</label><p>{sceneCharacters.join(', ')||'В этой сцене пока нет персонажей'}</p><textarea aria-label="Участники сцены" disabled={!currentScene} placeholder="Имена через запятую" value={participantBlock?.text??''} onChange={e=>writeParticipants(e.target.value)}/><button className="comment-submit" disabled={!currentScene||!sceneCharacters.length} onClick={()=>writeParticipants(sceneCharacters.join(', '))}>Вставить персонажей сцены</button></div><div className="inspector-section"><label>ОПИСАНИЕ СЦЕНЫ</label><textarea aria-label="Описание текущей сцены" disabled={!currentScene} value={currentScene?development.sceneCards[currentScene.id]?.synopsis??'':''} onChange={e=>currentScene&&onChange({...project,development:{...development,sceneCards:{...development.sceneCards,[currentScene.id]:{...development.sceneCards[currentScene.id],synopsis:e.target.value}}}})}/><button className="comment-submit" disabled={!currentScene||!development.sceneCards[currentScene.id]?.synopsis} onClick={()=>editor?.chain().focus().insertContent({type:'text',text:development.sceneCards[currentScene!.id].synopsis}).run()}>Вставить описание в текст ↗</button></div>
       <div className="inspector-section"><label>ЗАМЕТКА К БЛОКУ</label><textarea aria-label="Заметка к блоку" value={selected?.note??''} onChange={e=>editor?.commands.updateAttributes('paragraph',{note:e.target.value})}/><label className="marker-label"><input type="checkbox" checked={Boolean(selected?.marker)} onChange={e=>editor?.commands.updateAttributes('paragraph',{marker:e.target.checked?'review':''})}/>Закладка для доработки</label></div>
       {project.blocks.some(b=>b.marker)&&<div className="inspector-section review-bookmarks"><label>ЗАКЛАДКИ</label>{project.blocks.filter(b=>b.marker).map(block=><button key={block.id} onClick={()=>onActive(block.id)}>● {block.text.slice(0,55)||BLOCK_LABELS[block.type]}</button>)}</div>}
       <div className="inspector-section"><label>КОММЕНТАРИИ</label>{project.comments.filter(c=>c.blockId===active).map(c=><div className="comment" key={c.id}><p>{c.text}</p><button title="Удалить комментарий" onClick={()=>onChange({...project,comments:project.comments.filter(x=>x.id!==c.id)})}>×</button></div>)}<textarea aria-label="Новый комментарий" value={comment} placeholder="Комментарий…" onChange={e=>setComment(e.target.value)}/><button className="comment-submit" disabled={!comment.trim()||!selected} onClick={()=>{onChange({...project,comments:[...project.comments,{id:crypto.randomUUID(),blockId:active,text:comment.trim(),createdAt:new Date().toISOString()}]});setComment('');}}>Добавить</button></div>
