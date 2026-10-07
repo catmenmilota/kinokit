@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { BLOCK_LABELS, createBlock, createProject, getScenes, getStatistics, renameCharacter, synchronizeCharacters, type Project, type Character } from './domain';
+import { createBlock, createProject, getScenes, getStatistics, renameCharacter, synchronizeCharacters, type Project, type Character } from './domain';
 import { loadProject, saveProject } from './storage';
 import { downloadProject, importProject, exportDocx } from './io';
 import DevelopmentPanel, { type DevelopmentMode } from './DevelopmentPanel';
 import { ProductionPanel } from './ProductionPanel';
 import ScreenplayEditor from './ScreenplayEditor';
+import DirectorPanel from './DirectorPanel';
+import StatisticsPanel from './StatisticsPanel';
+
+import { getDirectorStatistics } from './director';
+
 import './App.css';
 import './screenplay.css';
+import './theme.css';
 
-type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|DevelopmentMode;
+type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
   {key:'home',label:'Начало',icon:'⌂',group:'ПРОЕКТ'},
   {key:'development',label:'Разработка',icon:'◇',group:'ИСТОРИЯ'},
@@ -18,6 +24,8 @@ const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
   {key:'locations',label:'Локации',icon:'⌖',group:'ИСТОРИЯ'},
   {key:'documents',label:'Документы',icon:'▧',group:'ИСТОРИЯ'},
   {key:'versions',label:'Версии',icon:'◷',group:'ИСТОРИЯ'},
+  {key:'director',label:'Режиссёрский сценарий',icon:'▧',group:'ПРОИЗВОДСТВО'},
+
   {key:'schedule',label:'КПП и смета',icon:'▥',group:'ПРОИЗВОДСТВО'},
   {key:'calls',label:'Вызывные листы',icon:'▣',group:'ПРОИЗВОДСТВО'},
   {key:'stats',label:'Статистика',icon:'▥',group:'ИНСТРУМЕНТЫ'},
@@ -34,6 +42,8 @@ function CharacterCard({project,character,index,onChange}:{project:Project;chara
 }
 
 export default function App(){
+  const [theme,setTheme]=useState<'dark'|'light'>(()=>{try{return localStorage.getItem('kinokit.theme')==='light'?'light':'dark';}catch{return 'dark';}});
+  useEffect(()=>{document.documentElement.dataset.theme=theme;try{localStorage.setItem('kinokit.theme',theme);}catch{/* Theme can still be switched when storage is unavailable. */}},[theme]);
   const [initial]=useState(()=>{try{return {project:synchronizeCharacters(loadProject()??sample()),error:''};}catch(error){return {project:sample(),error:String(error)};}});
   const [project,setProject]=useState(initial.project);const [tab,setTab]=useState<Tab>('script');
   const [active,setActive]=useState(project.blocks[0].id);const [zen,setZen]=useState(false);
@@ -41,6 +51,8 @@ export default function App(){
   const [exportOpen,setExportOpen]=useState(false);const [versionName,setVersionName]=useState('');
   const file=useRef<HTMLInputElement>(null);const latest=useRef(project);latest.current=project;
   const scenes=getScenes(project.blocks);const stats=getStatistics(project);
+  const directorStats=getDirectorStatistics(project);
+
   const title=navigation.find(item=>item.key===tab)?.label??'KinoKIT';
   const update=(next:Project)=>{const ids=new Set(next.blocks.map(block=>block.id));setProject(synchronizeCharacters({...next,comments:next.comments.filter(comment=>ids.has(comment.blockId)),updatedAt:new Date().toISOString()}));};
   useEffect(()=>{setStatus('Сохранение…');const timeout=setTimeout(()=>{try{saveProject(project);setStatus('Все изменения сохранены');}catch(error){setStatus('Ошибка сохранения');setMessage(String(error));}},400);return()=>clearTimeout(timeout);},[project]);
@@ -52,17 +64,20 @@ export default function App(){
   const newProject=()=>{downloadProject(project);const next=createProject();update(next);setActive(next.blocks[0].id);navigate('development');};
   const makeVersion=()=>{const name=versionName.trim()||`Версия ${project.versions.length+1}`;update({...project,versions:[{id:crypto.randomUUID(),name,createdAt:new Date().toISOString(),blocks:structuredClone(project.blocks)},...project.versions]});setVersionName('');};
   return <div className={`app ${zen?'zen':''}`}>
-    <header className="topbar"><div className="brand"><span className="brand-mark"><svg viewBox="0 0 56 44" role="img" aria-label="Кит"><path d="M44 18c4-1 7-4 8-9-5 0-9 2-11 6-7-6-22-5-29 1C6 21 7 30 14 33c10 6 28 3 32-8 2 2 5 3 9 2-2-5-5-8-11-9Z" fill="currentColor"/><path d="M18 16c-4-4-3-8 0-11 1 4 3 6 6 8M22 12c2-4 5-6 9-5-1 4-4 6-7 7" fill="currentColor"/><circle cx="16" cy="22" r="1.5"/><path d="M10 27c5 3 10 4 16 2" fill="none" strokeWidth="1.5"/></svg></span><b>Kino<span>KIT</span></b></div><div className="project-name"><span className="file-icon">▤</span><input aria-label="Название проекта" value={project.title} onChange={e=>update({...project,title:e.target.value})}/></div><div className="top-actions"><button className="outline-button" onClick={()=>file.current?.click()}>Открыть</button><div className="export-container"><button className="gold-button" onClick={()=>setExportOpen(value=>!value)}>Экспорт ⌄</button>{exportOpen&&<div className="dropdown"><button onClick={()=>exportFile('project')}>Проект .kinokit</button><button onClick={()=>exportFile('docx')}>Сценарий Word .docx</button><button onClick={()=>exportFile('pdf')}>Сценарий PDF / печать</button></div>}</div></div></header>
+    <header className="topbar"><div className="brand"><span className="brand-mark"><svg viewBox="0 0 56 44" role="img" aria-label="Кит"><path d="M44 18c4-1 7-4 8-9-5 0-9 2-11 6-7-6-22-5-29 1C6 21 7 30 14 33c10 6 28 3 32-8 2 2 5 3 9 2-2-5-5-8-11-9Z" fill="currentColor"/><path d="M18 16c-4-4-3-8 0-11 1 4 3 6 6 8M22 12c2-4 5-6 9-5-1 4-4 6-7 7" fill="currentColor"/><circle cx="16" cy="22" r="1.5"/><path d="M10 27c5 3 10 4 16 2" fill="none" strokeWidth="1.5"/></svg></span><b>Kino<span>KIT</span></b></div><div className="project-name"><span className="file-icon">▤</span><input aria-label="Название проекта" value={project.title} onChange={e=>update({...project,title:e.target.value})}/></div><div className="top-actions"><button className="outline-button theme-switch" aria-label={theme==='dark'?'Включить светлую тему':'Включить тёмную тему'} title={theme==='dark'?'Светлая тема':'Тёмная тема'} onClick={()=>setTheme(value=>value==='dark'?'light':'dark')}>{theme==='dark'?'☀':'☾'}</button><button className="outline-button" onClick={()=>file.current?.click()}>Открыть</button><div className="export-container"><button className="gold-button" onClick={()=>setExportOpen(value=>!value)}>Экспорт ⌄</button>{exportOpen&&<div className="dropdown"><button onClick={()=>exportFile('project')}>Проект .kinokit</button><button onClick={()=>exportFile('docx')}>Сценарий Word .docx</button><button onClick={()=>exportFile('pdf')}>Сценарий PDF / печать</button></div>}</div></div></header>
     <div className="workspace"><aside className="sidebar"><nav>{navigation.map((item,index)=><div key={item.key}>{(index===0||navigation[index-1].group!==item.group)&&<div className="nav-group-label">{item.group}</div>}<button className={tab===item.key?'current':''} onClick={()=>navigate(item.key)}><span>{item.icon}</span>{item.label}{item.key==='script'&&<small>{scenes.length}</small>}</button></div>)}</nav><div className="sidebar-separator"/>{tab==='script'&&<><div className="scene-heading">СЦЕНЫ <span>{scenes.length}</span></div><div className="scene-list">{scenes.map(scene=><button className={`scene ${active===scene.id?'selected':''}`} key={scene.id} onClick={()=>{setActive(scene.id);setTab('script');}}><span className="scene-number">{String(scene.number).padStart(2,'0')}</span><span><b>{scene.title}</b></span></button>)}</div><button className="add-scene" onClick={()=>{const block=createBlock('scene');update({...project,blocks:[...project.blocks,block]});setActive(block.id);}}>＋ Новая сцена</button></>}<div className="sidebar-footer"><span className="avatar">К</span><div><b>Локальный проект</b><small>Сохраняется в браузере</small></div></div></aside>
       <main className="main"><div className="editor-heading"><div><span className="eyebrow">ПРОЕКТ / {title.toLocaleUpperCase()}</span><h1>{tab==='script'?'Редактор сценария':title}<span className="heading-dot"/></h1></div><div className="save-indicator"><span className={status.startsWith('Все')?'saved-dot':'pending-dot'}/>{status}</div></div>
         {tab==='script'?<ScreenplayEditor project={project} onChange={update} active={active} onActive={setActive} zen={zen} onZen={()=>setZen(value=>!value)}/>
         :tab==='schedule'||tab==='calls'?<ProductionPanel project={project} onChange={update} mode={tab}/>
+        :tab==='director'?<DirectorPanel project={project} onChange={update}/>
+        :tab==='stats'?<StatisticsPanel project={project}/>
+        
         :['development','cards','locations','documents','settings','tools'].includes(tab)?<DevelopmentPanel key={project.id} project={project} onChange={update} mode={tab as DevelopmentMode}/>
         :<div className="dashboard-content">
-          {tab==='home'&&<><div className="section-description"><p>История и съёмочный процесс в одном проекте. Начните с разработки, продолжите сценарий или соберите смены из его сцен.</p><button className="gold-button" onClick={newProject}>＋ Новый проект</button></div><div className="stats-grid">{[['Сценарий',stats.scenes+' сцен','script'],['Персонажи',project.characters.length+' героев','characters'],['КПП',(project.production?.days.length??0)+' смен','schedule']].map(([name,value,target])=><button className="stat-card" key={name} onClick={()=>navigate(target as Tab)}><span>{name}</span><b>{value}</b></button>)}</div><p className="empty-caption">Перед созданием нового проекта текущий проект скачивается в .kinokit.</p></>}
+          {tab==='home'&&<><div className="section-description"><p>История и съёмочный процесс в одном проекте. Начните с разработки, продолжите сценарий или соберите смены из его сцен.</p><button className="gold-button" onClick={newProject}>＋ Новый проект</button></div><div className="stats-grid">{[['Сценарий',stats.scenes+' сцен','script'],['Персонажи',project.characters.length+' героев','characters'],['Режиссёрский сценарий',directorStats.shots+' кадров','director'],['КПП',(project.production?.days.length??0)+' смен','schedule']].map(([name,value,target])=><button className="stat-card" key={name} onClick={()=>navigate(target as Tab)}><span>{name}</span><b>{value}</b></button>)}</div><p className="empty-caption">Перед созданием нового проекта текущий проект скачивается в .kinokit.</p></>}
           {tab==='characters'&&<><div className="section-description"><p>Карточки создаются автоматически из имён перед репликами. Переименование обновляет сценарий и КПП; имя сохраняется по Enter или при выходе из поля.</p><button className="gold-button" onClick={()=>update({...project,characters:[...project.characters,{id:crypto.randomUUID(),name:'Новый персонаж',description:''}]})}>＋ Персонаж</button></div><div className="character-grid">{project.characters.map((character,index)=><CharacterCard key={character.id} project={project} character={character} index={index} onChange={update}/>)}</div></>}
           {tab==='versions'&&<><p className="section-description">Снимки текста сценария с форматированием. Карточки и производственные данные остаются в текущем проекте.</p><div className="version-create"><input aria-label="Название версии" placeholder="Название версии" value={versionName} onChange={e=>setVersionName(e.target.value)}/><button className="gold-button" onClick={makeVersion}>Сохранить версию</button></div>{project.versions.map(version=><div className="version-row" key={version.id}><span className="version-icon">◷</span><div><b>{version.name}</b><small>{date(version.createdAt)} · {version.blocks.length} блоков</small></div><button className="outline-button" onClick={()=>{update({...project,versions:[{id:crypto.randomUUID(),name:'Перед восстановлением',createdAt:new Date().toISOString(),blocks:structuredClone(project.blocks)},...project.versions],blocks:structuredClone(version.blocks)});setMessage(`Восстановлена «${version.name}». Предыдущий текст сохранён.`);}}>Восстановить</button><button className="icon-button" title="Удалить снимок" onClick={()=>update({...project,versions:project.versions.filter(v=>v.id!==version.id)})}>×</button></div>)}</>}
-          {tab==='stats'&&<><div className="stats-grid">{[[stats.words,'Слов'],[stats.scenes,'Сцен'],[stats.pages,'Страниц, примерно'],[stats.minutes,'Минут, примерно'],[stats.dialogues,'Блоков диалога'],[stats.characters,'Знаков']].map(([value,label])=><div className="stat-card" key={label}><span>{label}</span><b>{Number(value).toLocaleString('ru-RU')}</b></div>)}</div><h2>Структура сценария</h2><div className="type-stats">{Object.entries(BLOCK_LABELS).map(([type,label])=>{const count=project.blocks.filter(b=>b.type===type).length;return <div key={type}><span>{label}</span><div className="bar-track"><div style={{width:`${count/project.blocks.length*100}%`}}/></div><b>{count}</b></div>;})}</div><p className="empty-caption">Страницы и хронометраж — оценки по объёму текста. Точная пагинация требует дальнейшей доработки.</p></>}
+
         </div>}
       </main>
     </div>

@@ -1,0 +1,30 @@
+:root{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light;background:#edf3f5;color:#19333f}
+[data-theme=light] .app,[data-theme=light] .app .main{background:#edf3f5;color:#19333f}
+[data-theme=light] .app .topbar,[data-theme=light] .app .sidebar,[data-theme=light] .app .inspector{background:#f7fbfc;border-color:#c9dce3;color:#19333f}
+[data-theme=light] .app .toolbar,[data-theme=light] .app .statusbar,[data-theme=light] .editor-search{background:#e3eef2;border-color:#c3d8e1;color:#274957}
+[data-theme=light] .app .character-card,[data-theme=light] .app .stat-card,[data-theme=light] .app .type-stats,[data-theme=light] .app .version-row,[data-theme=light] .development-panel .dev-sheet,[data-theme=light] .development-panel .scene-card,[data-theme=light] .director-panel .director-shot,[data-theme=light] .production-panel section{background:#fff!important;border-color:#c4d9e2!important;color:#19333f}
+[data-theme=light] .app input:not([type=checkbox]),[data-theme=light] .app textarea,[data-theme=light] .app select{background:#f7fbfc!important;color:#19333f!important;border-color:#b8d2dd!important}
+[data-theme=light] .app input::placeholder,[data-theme=light] .app textarea::placeholder{color:#627c88}
+[data-theme=light] .app select option{background:#fff;color:#19333f}
+[data-theme=light] .app .project-name input{background:transparent!important}
+[data-theme=light] .app .sidebar nav button,[data-theme=light] .app .scene b,[data-theme=light] .app .inspector-heading,[data-theme=light] .app .selected-type,[data-theme=light] .app .toolbar button,[data-theme=light] .app .toolbar select,[data-theme=light] .app .stat-card span,[data-theme=light] .app .section-description,[data-theme=light] .app .save-indicator,[data-theme=light] .app .empty-caption,[data-theme=light] .app .type-stats>div>span,[data-theme=light] .app .sidebar-footer,[data-theme=light] .app .brand{color:#294c5c}
+[data-theme=light] .app .brand b span{color:#087d92}
+[data-theme=light] .app nav button.current,[data-theme=light] .app .scene.selected,[data-theme=light] .app .quick-types .current{background:#cfeaf0;color:#08677c;border-color:#86c2d1}
+[data-theme=light] .app .outline-button,[data-theme=light] .app .quick-types button,[data-theme=light] .app .dictionary-items button,[data-theme=light] .app .template-button,[data-theme=light] .app .review-bookmarks button,[data-theme=light] .app .page-fit{color:#245467;border-color:#a7c8d6}
+[data-theme=light] .app .quick-types button,[data-theme=light] .development-panel .dev-secondary,[data-theme=light] .development-panel .dev-tabbar button,[data-theme=light] .development-panel .dev-empty,[data-theme=light] .development-panel .materials-list{background:#e9f3f6;color:#294c5c}
+[data-theme=light] .app .autocomplete,[data-theme=light] .app .dropdown,[data-theme=light] .app .toast{background:#f7fbfc;border-color:#91b9c9;color:#19333f}
+[data-theme=light] .app .autocomplete button,[data-theme=light] .app .dropdown button{color:#19333f}
+[data-theme=light] .app .autocomplete button.current{background:#d3edf2;color:#08677c}
+[data-theme=light] .app .bar-track{background:#d6e5eb}
+[data-theme=light] .app .production-panel,[data-theme=light] .app .director-panel{color:#19333f;scrollbar-color:#94bac9 #edf3f5}
+[data-theme=light] .app .production-panel th,[data-theme=light] .app .production-panel td{border-color:#c4d9e2!important;color:#19333f!important}
+[data-theme=light] .app .director-summary,[data-theme=light] .app .director-toolbar,[data-theme=light] .app .director-columns{background:#e3eef2;border-color:#c4d9e2;color:#19333f}
+[data-theme=light] .app .director-scene,[data-theme=light] .app .director-empty,[data-theme=light] .app .director-statbar,[data-theme=light] .app .director-notice{background:#f7fbfc;border-color:#c4d9e2;color:#294c5c}
+[data-theme=light] .app .director-scene>header,[data-theme=light] .app .director-table th{background:#dcebf0;border-color:#b8d2dd;color:#294c5c}
+[data-theme=light] .app .director-panel h2,[data-theme=light] .app .director-panel h3,[data-theme=light] .app .director-summary p,[data-theme=light] .app .director-empty p,[data-theme=light] .app .director-statbar b,[data-theme=light] .app .director-scene>header small,[data-theme=light] .app .director-scene>header>span,[data-theme=light] .app .director-columns p,[data-theme=light] .app .director-ignored{color:#294c5c}
+[data-theme=light] .app .director-secondary{background:#e3eef2;color:#245467;border-color:#a7c8d6}
+.theme-switch{min-width:36px;font-size:17px;padding:7px 10px}
+.budget-stats{margin-top:24px}.budget-stats h2{font-size:17px}.statistics-table{width:100%;border-collapse:collapse;font-size:12px}.statistics-table th,.statistics-table td{text-align:left;padding:10px;border-bottom:1px solid #29424e}.statistics-table th{color:#72bfce}.statistics-table td:last-child{text-align:right}
+[data-theme=light] .statistics-table th{color:#087d92}[data-theme=light] .statistics-table th,[data-theme=light] .statistics-table td{border-color:#c4d9e2}
+@media print{.theme-switch{display:none!important}}

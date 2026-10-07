@@ -1,0 +1,12 @@
+.print-title-page{display:none}
+@media print{
+  .print-title-page{display:flex!important;flex-direction:column;height:250mm;min-height:250mm;break-after:page;page-break-after:always;color:#222;background:white;font:12pt/1.5 'Courier New',monospace;padding:0;margin:0;box-sizing:border-box}
+  .print-title-page-center{text-align:center;margin-top:65mm}
+  .print-title-page h1{display:block;font:12pt/1.5 'Courier New',monospace;text-transform:uppercase;letter-spacing:0;margin:0 0 18mm;overflow-wrap:anywhere}
+  .print-title-page p{white-space:pre-wrap;overflow-wrap:anywhere;margin:5mm 0;color:#222}
+  .print-title-page-additional{margin-top:13mm!important}
+  .print-title-page footer{margin-top:auto;padding-bottom:4mm;display:flex;justify-content:space-between;align-items:end;gap:15mm}
+  .print-title-page-contacts{white-space:pre-wrap;overflow-wrap:anywhere;max-width:110mm}
+  .print-title-page-year{white-space:nowrap}
+}
+@page :first{counter-reset:page 0;@top-right{content:none}}
