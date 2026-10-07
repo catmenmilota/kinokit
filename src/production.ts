@@ -1,5 +1,6 @@
 import type { Project } from './domain';
 import { groupDirectorShots, type StoryboardImage } from './director';
+import { budgetCategoryLabel, getBudgetSummary, validateActualExpenses, validateBudgetItems, type ActualExpense, type BudgetItem } from './budget';
 import { AlignmentType, Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
 
 export interface ScheduledScene {
@@ -28,6 +29,7 @@ export interface CrewMember { id: string; role: string; name: string; contact: s
 export interface EquipmentItem { id: string; name: string; quantity: number; rate: number }
 export interface ProductionData {
   days: ShootDay[]; roster: CastMember[]; crew: CrewMember[]; equipment: EquipmentItem[]; locations?: RentalLocation[];
+  budgetItems?: BudgetItem[]; actualExpenses?: ActualExpense[];
 }
 export interface ProductionScene {
   blockId: string; number: number; title: string; signature: string; characters: string[]; shotIds?: string[];
@@ -37,14 +39,15 @@ export interface ProductionShot {
   description: string; sourceSignature: string; framing: string; camera: string; movement: string;
   sound: string; duration: number; characters: string[];
 }
-export const emptyProduction = (): ProductionData => ({ days: [], roster: [], crew: [], equipment: [], locations: [] });
+export const emptyProduction = (): ProductionData => ({ days: [], roster: [], crew: [], equipment: [], locations: [], budgetItems: [], actualExpenses: [] });
 export function createShootDay(): ShootDay {
   return { id: crypto.randomUUID(), date: '', start: '09:00', end: '18:00', location: '', address: '',
     notes: '', scenes: [], callOverrides: {}, callNotes: '', equipment: [], locationRentals: [], shots: [] };
 }
 export function initializeProductionEquipment(data: ProductionData): ProductionData {
-  if (data.locations !== undefined && data.days.every(day => day.equipment !== undefined && day.locationRentals !== undefined && day.shots !== undefined)) return data;
-  return { ...data, locations: data.locations ?? [], days: data.days.map(day => ({ ...day,
+  if (data.locations !== undefined && data.budgetItems !== undefined && data.actualExpenses !== undefined
+    && data.days.every(day => day.equipment !== undefined && day.locationRentals !== undefined && day.shots !== undefined)) return data;
+  return { ...data, locations: data.locations ?? [], budgetItems: data.budgetItems ?? [], actualExpenses: data.actualExpenses ?? [], days: data.days.map(day => ({ ...day,
     equipment: day.equipment ?? data.equipment.map(item => ({ equipmentId: item.id, quantity: item.quantity })),
     locationRentals: day.locationRentals ?? [], shots: day.shots ?? [] })) };
 }
@@ -214,12 +217,11 @@ export function dayCost(day: ShootDay, data: ProductionData, scenes: ProductionS
   const crew = data.crew.reduce((sum, item) => sum + item.rate, 0);
   const equipment = equipmentForDay(day, data).reduce((sum, item) => sum + item.rate * item.quantity, 0);
   const locations = locationsForDay(day, data).reduce((sum, location) => sum + location.rate * location.quantity, 0);
-  return { cast, crew, equipment, locations, total: cast + crew + equipment + locations };
+  const additional = (data.budgetItems ?? []).filter(item => item.dayId === day.id).reduce((sum, item) => sum + item.quantity * item.rate, 0);
+  return { cast, crew, equipment, locations, additional, total: cast + crew + equipment + locations + additional };
 }
 export function productionCost(project: Project): number {
-  const data = project.production ?? emptyProduction();
-  const scenes = productionScenes(project);
-  return data.days.reduce((sum, day) => sum + dayCost(day, data, scenes).total, 0);
+  return getBudgetSummary(project).planned.total;
 }
 function clockMinutes(value: string): number | null {
   const match = /^(\d{2}):(\d{2})$/.exec(value);
@@ -271,11 +273,8 @@ export function getProductionStatistics(project: Project) {
     const parsed = new Date(`${date}T00:00:00Z`);
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
   }).sort();
-  const budget = data.days.reduce((sum, day) => {
-    const cost = dayCost(day, data, scenes);
-    return { cast: sum.cast + cost.cast, crew: sum.crew + cost.crew, equipment: sum.equipment + cost.equipment,
-      locations: sum.locations + cost.locations, total: sum.total + cost.total };
-  }, { cast: 0, crew: 0, equipment: 0, locations: 0, total: 0 });
+  const financials = getBudgetSummary(project);
+  const budget = financials.planned;
   return {
     days: data.days.length, scheduledScenes: scheduled.size, currentScenes: scenes.length,
     currentScheduledScenes: [...scheduled].filter(id => current.has(id)).length,
@@ -295,7 +294,7 @@ export function getProductionStatistics(project: Project) {
     totalHours: Math.round(data.days.reduce((sum, day) => sum + shiftHours(day.start, day.end), 0) * 100) / 100,
     lunchHours: Math.round(data.days.reduce((sum, day) => sum + getLunchHours(day), 0) * 100) / 100,
     workingHours: Math.round(data.days.reduce((sum, day) => sum + Math.max(0, shiftHours(day.start, day.end) - getLunchHours(day)), 0) * 100) / 100,
-    dateStart: dates[0] ?? '', dateEnd: dates[dates.length - 1] ?? '', budget,
+    dateStart: dates[0] ?? '', dateEnd: dates[dates.length - 1] ?? '', budget, actual: financials.actual,
   };
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -312,6 +311,10 @@ export function validateProduction(value: unknown): ProductionData {
     throw new Error('Повреждены данные съёмочного плана.');
   const { days, roster, crew, equipment } = value as unknown as ProductionData;
   const locations = (value.locations === undefined ? [] : value.locations) as unknown;
+  const budgetItems = validateBudgetItems(value.budgetItems === undefined ? [] : value.budgetItems);
+  const actualExpenses = validateActualExpenses(value.actualExpenses === undefined ? [] : value.actualExpenses);
+  if (new Set([...budgetItems, ...actualExpenses].map(row => row.id)).size !== budgetItems.length + actualExpenses.length)
+    throw new Error('В смете и фактических расходах повторяются идентификаторы записей.');
   const ids = new Set<string>();
   const shotIds = new Set<string>();
   const validDays = days.every(day => record(day) && strings(day, ['id', 'date', 'start', 'end', 'location', 'address', 'notes', 'callNotes'])
@@ -340,7 +343,7 @@ export function validateProduction(value: unknown): ProductionData {
     || ![roster, crew, equipment].every(rows => uniqueIds(rows as unknown as Record<string, unknown>[]))
     || new Set([...roster, ...crew].map(row => row.id)).size !== roster.length + crew.length)
     throw new Error('Повреждены дни, участники или оборудование съёмочного плана.');
-  return initializeProductionEquipment(structuredClone(value) as unknown as ProductionData);
+  return initializeProductionEquipment({ ...structuredClone(value) as unknown as ProductionData, budgetItems, actualExpenses });
 }
 
 export interface ProductionSection { heading: string; rows: string[][] }
@@ -350,6 +353,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
   const data = project.production ?? emptyProduction();
   const scenes = productionScenes(project);
   const shots = productionShots(project);
+  const financials = mode === 'schedule' ? getBudgetSummary(project) : undefined;
   const days = mode === 'calls' ? data.days.filter(day => day.id === dayId) : data.days;
   if (!days.length) throw new Error('Добавьте съёмочный день для экспорта.');
   const sections: ProductionSection[] = [];
@@ -399,8 +403,17 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       sections.push({ heading: 'Оборудование смены', rows: [['Наименование', 'Количество', '₽ / единицу', 'Стоимость'],
         ...equipmentForDay(day, data).map(item => [item.name, String(item.quantity), currency(item.rate), currency(item.rate * item.quantity)])] });
       const cost = dayCost(day, data, scenes);
+      sections.push({ heading: 'Дополнительные статьи смены', rows: [['Статья / категория', 'Количество', '₽ / единицу', 'Стоимость / примечания'],
+        ...(data.budgetItems ?? []).filter(item => item.dayId === day.id).map(item => [
+          `${item.name || 'Без названия'}\n${budgetCategoryLabel(item.category)}`, String(item.quantity), currency(item.rate), `${currency(item.quantity * item.rate)}\n${item.notes}`])] });
       sections.push({ heading: 'Расчёт смены', rows: [['Актёры', currency(cost.cast)], ['Группа', currency(cost.crew)],
-        ['Оборудование', currency(cost.equipment)], ['Аренда локаций', currency(cost.locations)], ['Всего', currency(cost.total)]] });
+        ['Оборудование', currency(cost.equipment)], ['Аренда локаций', currency(cost.locations)], ['Дополнительные статьи', currency(cost.additional)], ['Всего', currency(cost.total)]] });
+      sections.push({ heading: 'Фактические расходы смены', rows: [['Дата', 'Статья / категория', 'Сумма / статус', 'Примечания'],
+        ...(data.actualExpenses ?? []).filter(expense => expense.dayId === day.id).map(expense => [expense.date,
+          `${expense.name || 'Без названия'}\n${budgetCategoryLabel(expense.category)}`, `${currency(expense.amount)}\n${expense.paid ? 'Оплачено' : 'Не оплачено'}`, expense.notes])] });
+      const actualDay = financials!.days.find(row => row.dayId === day.id)!;
+      sections.push({ heading: 'План и факт смены', rows: [['План', currency(actualDay.planned)], ['Факт', currency(actualDay.actual)],
+        ['Оплачено', currency(actualDay.paid)], ['Не оплачено', currency(actualDay.unpaid)], ['Отклонение (факт − план)', currency(actualDay.variance)]] });
     }
     const missing = missingDayEquipment(day, data);
     if (missing.length) sections.push({ heading: 'Требует уточнения', rows: [[`Из каталога удалено назначенных позиций оборудования: ${missing.length}. Они не включены в стоимость.`]] });
@@ -412,10 +425,20 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       ...data.roster.map(member => [member.character, member.actor || 'Не назначен', currency(member.rate)])] });
     sections.push({ heading: 'Съёмочная группа и ставки', rows: [['Должность', 'Имя', '₽ / смена'],
       ...data.crew.map(member => [member.role, member.name, currency(member.rate)])] });
-    const budget = getProductionStatistics(project).budget;
+    const knownDays = new Set(data.days.map(day => day.id));
+    sections.push({ heading: 'Дополнительные статьи проекта без смены', rows: [['Статья / категория', 'Количество', '₽ / единицу', 'Стоимость / примечания'],
+      ...(data.budgetItems ?? []).filter(item => item.dayId === null || !knownDays.has(item.dayId)).map(item => [
+        `${item.name || 'Без названия'}\n${budgetCategoryLabel(item.category)}`, String(item.quantity), currency(item.rate), `${currency(item.quantity * item.rate)}\n${item.notes}`])] });
+    sections.push({ heading: 'Фактические расходы проекта без смены', rows: [['Дата', 'Статья / категория', 'Сумма / статус', 'Примечания'],
+      ...(data.actualExpenses ?? []).filter(expense => expense.dayId === null || !knownDays.has(expense.dayId)).map(expense => [expense.date,
+        `${expense.name || 'Без названия'}\n${budgetCategoryLabel(expense.category)}`, `${currency(expense.amount)}\n${expense.paid ? 'Оплачено' : 'Не оплачено'}`, expense.notes])] });
+    const budget = financials!.planned;
     sections.push({ heading: 'Бюджет КПП', rows: [['Актёры', currency(budget.cast)], ['Группа', currency(budget.crew)],
-      ['Оборудование', currency(budget.equipment)], ['Аренда локаций', currency(budget.locations)], ['Итого по сменам', currency(budget.total)],
-      ['Основа расчёта', 'Актёры назначенных сцен, вся съёмочная группа, выбранное оборудование и аренда локаций. Ставки за смену/единицу аренды. Налоги, переработки и дополнительные расходы не включены.']] });
+      ['Оборудование', currency(budget.equipment)], ['Аренда локаций', currency(budget.locations)], ['Дополнительные статьи', currency(budget.additional)], ['Итого по проекту', currency(budget.total)],
+      ['Фактические расходы', currency(financials!.actual.total)], ['Оплачено', currency(financials!.actual.paid)], ['Не оплачено', currency(financials!.actual.unpaid)],
+      ['Отклонение (факт − план)', currency(financials!.actual.variance)],
+      ['Основа расчёта', 'Автоматические ставки актёров, группы, выбранного оборудования и аренды плюс дополнительные статьи сметы. Проектные статьи без смены учитываются один раз. Оплата отмечается вручную.']] });
+    if (financials!.warnings.length) sections.push({ heading: 'Требует уточнения', rows: financials!.warnings.map(message => [message]) });
   }
   return { title: mode === 'calls' ? 'Вызывной лист' : 'Календарно-постановочный план', subtitle: project.title, sections };
 }

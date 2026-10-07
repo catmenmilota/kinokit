@@ -7,6 +7,7 @@ import { ProductionPanel } from './ProductionPanel';
 import ScreenplayEditor from './ScreenplayEditor';
 import DirectorPanel from './DirectorPanel';
 import StatisticsPanel from './StatisticsPanel';
+import BudgetPanel from './BudgetPanel';
 
 import { getDirectorStatistics } from './director';
 
@@ -14,7 +15,7 @@ import './App.css';
 import './screenplay.css';
 import './theme.css';
 
-type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|DevelopmentMode;
+type Tab = 'home'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
   {key:'home',label:'Начало',icon:'⌂',group:'ПРОЕКТ'},
   {key:'development',label:'Разработка',icon:'◇',group:'ИСТОРИЯ'},
@@ -28,6 +29,7 @@ const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
 
   {key:'schedule',label:'КПП и смета',icon:'▥',group:'ПРОИЗВОДСТВО'},
   {key:'calls',label:'Вызывные листы',icon:'▣',group:'ПРОИЗВОДСТВО'},
+  {key:'budget',label:'Смета и расходы',icon:'₽',group:'ПРОИЗВОДСТВО'},
   {key:'stats',label:'Статистика',icon:'▥',group:'ИНСТРУМЕНТЫ'},
   {key:'tools',label:'Инструменты',icon:'⚒',group:'ИНСТРУМЕНТЫ'},
   {key:'settings',label:'Настройки',icon:'⚙',group:'ИНСТРУМЕНТЫ'},
@@ -71,6 +73,7 @@ export default function App(){
         :tab==='schedule'||tab==='calls'?<ProductionPanel project={project} onChange={update} mode={tab}/>
         :tab==='director'?<DirectorPanel project={project} onChange={update} onSchedule={()=>navigate('schedule')}/>
         :tab==='stats'?<StatisticsPanel project={project}/>
+        :tab==='budget'?<BudgetPanel project={project} onChange={update}/>
         
         :['development','cards','locations','documents','settings','tools'].includes(tab)?<DevelopmentPanel key={project.id} project={project} onChange={update} mode={tab as DevelopmentMode}/>
         :<div className="dashboard-content">

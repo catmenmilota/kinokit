@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import type { Project } from './domain';
+import BudgetPanel from './BudgetPanel';
 import { formatDirectorDuration, getShotSourceStatus } from './director';
 import {
   castForDay, characterKey, createShootDay, dayCost, emptyProduction, exportProductionDocx,
@@ -28,7 +29,7 @@ const label: CSSProperties = { display: 'grid', gap: 6, fontSize: 12 };
 
 export function ProductionPanel({ project, onChange, mode }: ProductionPanelProps) {
   const [selectedId, setSelectedId] = useState('');
-  const [section, setSection] = useState<'days' | 'shots' | 'roster' | 'crew' | 'equipment' | 'locations'>('days');
+  const [section, setSection] = useState<'days' | 'shots' | 'budget' | 'roster' | 'crew' | 'equipment' | 'locations'>('days');
   const [pickerDayId, setPickerDayId] = useState('');
   const [shotScene, setShotScene] = useState('all');
   const [shotQuery, setShotQuery] = useState('');
@@ -225,7 +226,7 @@ export function ProductionPanel({ project, onChange, mode }: ProductionPanelProp
     {message && <div role="status" style={{ ...card, padding: 12 }}>{message}<button style={{ float: 'right' }} className="icon-button" aria-label="Закрыть сообщение" onClick={() => setMessage('')}>×</button></div>}
     {(unplannedShots.length > 0 || shotAnomalies.length > 0) && <p style={{ color: '#aed9e5', fontSize: 12, lineHeight: 1.8 }}>Кадры: не назначено {unplannedShots.length}; изменено или удалено {shotAnomalies.length}. «Обновить кадры» добавляет неназначенные кадры в последнюю смену. Существующие назначения сохраняются.</p>}
     {(unplanned.length > 0 || anomalies.length > 0) && <p style={{ color: '#ffdf9b' }}>Не назначено сцен: {unplanned.length}. Изменено или удалено: {anomalies.length}. Обновление добавит новые сцены в последний день; изменённые сцены требуют просмотра.</p>}
-    {mode === 'schedule' && <div style={{ ...flex, marginBottom: 18 }}>{([['days', 'Съёмочные дни'], ['shots', 'Кадры КПП'], ['roster', 'Актёры и роли'], ['crew', 'Съёмочная группа'], ['equipment', 'Оборудование'], ['locations', 'Локации и аренда']] as const).map(([value, title]) => <button key={value} className={section === value ? 'gold-button' : 'outline-button'} onClick={() => setSection(value)}>{title}</button>)}<span style={{ marginLeft: 'auto' }}>Плановая стоимость: <b>{money(productionCost(project))}</b></span></div>}
+    {mode === 'schedule' && <div style={{ ...flex, marginBottom: 18 }}>{([['days', 'Съёмочные дни'], ['shots', 'Кадры КПП'], ['budget', 'Смета и факт'], ['roster', 'Актёры и роли'], ['crew', 'Съёмочная группа'], ['equipment', 'Оборудование'], ['locations', 'Локации и аренда']] as const).map(([value, title]) => <button key={value} className={section === value ? 'gold-button' : 'outline-button'} onClick={() => setSection(value)}>{title}</button>)}<span style={{ marginLeft: 'auto' }}>Плановая стоимость: <b>{money(productionCost(project))}</b></span></div>}
 
     {mode === 'schedule' && section === 'days' && <><div style={{ ...flex, marginBottom: 16 }}><button className="outline-button" onClick={() => { const day = createShootDay(); update({ ...data, days: [...data.days, day] }); setSelectedId(day.id); }}>＋ Съёмочный день</button><span style={{ opacity: .75 }}>{data.days.length} дней · {data.days.reduce((sum, day) => sum + day.scenes.length, 0)} сцен в плане</span></div>
       {data.days.map((day, index) => <section key={day.id} style={card}><div style={{ ...flex, justifyContent: 'space-between' }}><h3 style={{ margin: 0 }}>День {index + 1}</h3><div style={flex}><button className="outline-button" disabled={index === 0} onClick={() => shiftDay(day.id, -1)}>↑</button><button className="outline-button" disabled={index === data.days.length - 1} onClick={() => shiftDay(day.id, 1)}>↓</button><button className="outline-button" disabled={day.scenes.length > 0 || Boolean(day.shots?.length)} title="Сначала перенесите или уберите сцены и кадры" onClick={() => update({ ...data, days: data.days.filter(d => d.id !== day.id) })}>Удалить день</button></div></div>
@@ -234,6 +235,8 @@ export function ProductionPanel({ project, onChange, mode }: ProductionPanelProp
         <h4 style={{ marginBottom: 12 }}>План сцен</h4>{sceneRows(day, true)}{shotRows(day, true)}{equipmentSelector(day)}{locationSelector(day)}<p style={{ textAlign: 'right', marginBottom: 0 }}>Стоимость смены: <b>{money(dayCost(day, data, scenes).total)}</b></p>
       </section>)}{!data.days.length && <section style={card}><h3>План ещё не создан</h3><p>Нажмите «Обновить из сценария», чтобы назначить сцены на первый день. Затем добавьте смены и распределите сцены.</p></section>}
       <p style={{ opacity: .7 }}>Ставки указаны в рублях за смену. В бюджет включены актёры сцен дня, вся группа, выбранное оборудование и аренда локаций. Налоги, переработки и другие расходы добавляются отдельно.</p></>}
+
+    {mode === 'schedule' && section === 'budget' && <BudgetPanel project={project} onChange={onChange} embedded/>}
 
     {mode === 'schedule' && section === 'shots' && <>
       <section style={card}><div style={{ ...flex, justifyContent: 'space-between' }}><div><h3 style={{ margin: '0 0 8px' }}>План съёмки по кадрам</h3><p style={{ fontSize: 12, opacity: .75, margin: 0, lineHeight: 1.8 }}>Назначайте кадры режиссёрского сценария на смены. План целых сцен остаётся отдельным.</p></div><button className="outline-button" onClick={() => { const day = createShootDay(); update({ ...data, days: [...data.days, day] }); setSelectedId(day.id); }}>＋ Съёмочный день</button></div><div style={{ ...flex, marginTop: 18 }}><label style={{ ...label, minWidth: 260 }}>Смена<select style={field} value={selected?.id ?? ''} onChange={event => { setSelectedId(event.target.value); setPickerDayId(''); }}>{data.days.map((day, index) => <option key={day.id} value={day.id}>День {index + 1} · {day.date || 'Дата не назначена'}</option>)}</select></label><span style={{ fontSize: 12, opacity: .8 }}>Назначено: {plannedShotIds.size} из {shots.length} кадров · не назначено: {unplannedShots.length}</span></div></section>
@@ -269,4 +272,5 @@ export function ProductionPanel({ project, onChange, mode }: ProductionPanelProp
   </div>;
 }
 export default ProductionPanel;
+
 
