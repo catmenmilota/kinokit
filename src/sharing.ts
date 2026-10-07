@@ -1,4 +1,5 @@
 import { validateProject, type Project } from './domain';
+import { mergeProjects } from './projectMerge';
 
 export type Permission = 'owner'|'edit'|'view';
 export interface Access { roomId: string; token?: string }
@@ -43,6 +44,7 @@ export function rememberOwner(projectId: string, access: Access): void {
 export class SharedSession {
   pending: Project|null=null;
   conflict: Snapshot|null=null;
+  conflictPaths: string[]=[];
   snapshot: Snapshot;
   private busy=false;
   private stopped=false;
@@ -56,6 +58,16 @@ export class SharedSession {
     this.pending=structuredClone(project); this.notify(this.conflict?'Конфликт: ваши изменения сохранены в открытой вкладке':'Отправка изменений…');
     clearTimeout(this.timer); this.timer=setTimeout(()=>{void this.tick();},700);
   }
+  private receiveConcurrent(next:Snapshot){
+    if(!this.pending)return;
+    const result=next.permission==='view'?{project:null,conflicts:['Доступ изменён на просмотр']}:mergeProjects(this.snapshot.project,this.pending,next.project);
+    if(result.project){
+      this.snapshot=next;this.pending=result.project;this.conflict=null;this.conflictPaths=[];
+      this.apply(result.project);this.notify('Независимые правки объединены. Отправка изменений…');
+      clearTimeout(this.timer);this.timer=setTimeout(()=>{void this.tick();},0);
+    }else{this.conflict=next;this.conflictPaths=result.conflicts;this.notify('Есть пересекающиеся правки: выберите вариант');}
+    this.changed();
+  }
   async tick() {
     if(this.busy||this.stopped||this.conflict) return;
     this.busy=true;
@@ -66,7 +78,7 @@ export class SharedSession {
       if(this.stopped) return;
       // An edit made while GET was in flight cannot be overwritten by that GET.
       if(!sent&&this.pending) {
-        if(next.revision!==this.snapshot.revision) { this.conflict=next; this.changed(); this.notify('Конфликт версий: выберите вариант'); }
+        if(next.revision!==this.snapshot.revision) this.receiveConcurrent(next);
         return;
       }
       const previousRevision=this.snapshot.revision;
@@ -76,10 +88,10 @@ export class SharedSession {
       this.notify(this.pending?'Отправка изменений…':'Все изменения сохранены на сервере'); this.changed();
     } catch(error) {
       if(this.stopped) return;
-      if(error instanceof SharingError&&error.status===409&&error.snapshot) { this.conflict=error.snapshot; this.notify('Конфликт версий: выберите вариант'); this.changed(); }
+      if(error instanceof SharingError&&error.status===409&&error.snapshot) this.receiveConcurrent(error.snapshot);
       else this.notify(`Нет синхронизации: ${error instanceof Error?error.message:String(error)}. Текст остаётся в этой вкладке.`);
     } finally { this.busy=false; }
   }
-  acceptRemote() { if(!this.conflict) return; this.snapshot=this.conflict; this.pending=null; this.conflict=null; this.apply(this.snapshot.project); this.changed(); this.notify('Открыта версия сервера'); }
-  keepLocal() { if(!this.conflict) return; this.snapshot=this.conflict; this.conflict=null; this.changed(); void this.tick(); }
+  acceptRemote() { if(!this.conflict) return; this.snapshot=this.conflict; this.pending=null; this.conflict=null;this.conflictPaths=[]; this.apply(this.snapshot.project); this.changed(); this.notify('Открыта версия сервера'); }
+  keepLocal() { if(!this.conflict) return; this.snapshot=this.conflict; this.conflict=null;this.conflictPaths=[]; this.changed(); void this.tick(); }
 }
