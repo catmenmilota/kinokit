@@ -216,8 +216,13 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     });return range;
   };
   useEffect(()=>{
-    [leftEditor,rightEditor].forEach(target=>{if(!target)return;const ranges=project.comments.filter(item=>!item.resolved||item.id===focusedComment).flatMap(item=>(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor,target);return range?[{...range,active:item.id===focusedComment}]:[];}));target.view.dispatch(target.state.tr.setMeta(reviewKey,ranges));});
+    [leftEditor,rightEditor].forEach(target=>{if(!target)return;const ranges=project.comments.filter(item=>!item.resolved).flatMap(item=>(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor,target);return range?[{...range,active:item.id===focusedComment}]:[];}));target.view.dispatch(target.state.tr.setMeta(reviewKey,ranges));});
   },[leftEditor,rightEditor,project.comments,project.blocks,focusedComment]);
+  useEffect(()=>{if(focusedComment&&!project.comments.some(item=>item.id===focusedComment&&!item.resolved))setFocusedComment(null);},[project.comments,focusedComment]);
+  const changeComments=(transform:(items:Comment[])=>Comment[])=>{
+    const current=latest.current.project;const next={...current,comments:transform(current.comments)};
+    latest.current={...latest.current,project:next};onChange(next);
+  };
   const jumpComment=(item:Comment)=>{
     if(!editor)return;setFocusedComment(item.id);
     const ranges=(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor);return range?[range]:[];}).sort((a,b)=>a.from-b.from);
@@ -345,12 +350,12 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
           const warning=item.anchors?.some(anchor=>anchor.status!=='current')||deletedFragment;
           const canJump=item.anchors?.length?item.anchors.some(anchor=>positionOf(anchor)!==null):!missingBlock;
           return <article className={`review-comment${item.resolved?' review-resolved':''}${focusedComment===item.id?' review-focused':''}`} key={item.id}>
-            <div className="review-comment-heading"><span>{item.resolved?'Закрыт':'Открыт'}</span><button aria-label="Удалить комментарий" title="Удалить комментарий" onClick={()=>{onChange({...project,comments:project.comments.filter(other=>other.id!==item.id)});if(focusedComment===item.id)setFocusedComment(null);}}>×</button></div>
+            <div className="review-comment-heading"><span>{item.resolved?'Закрыт':'Открыт'}</span><button aria-label="Удалить комментарий" title="Удалить комментарий навсегда" onClick={()=>{if(focusedComment===item.id)setFocusedComment(null);changeComments(items=>items.filter(other=>other.id!==item.id));}}>×</button></div>
             {item.anchors?.length?<blockquote>{item.anchors.map(anchor=>anchor.quote).join('\n')}</blockquote>:<small>Комментарий к блоку</small>}
             <p className="review-comment-text">{item.text}</p>
             {warning&&<p className="review-warning">{deletedFragment?'Исходный фрагмент удалён.':'Исходный фрагмент изменён; проверьте привязку.'} Цитата сохранена.</p>}
-            <div className="review-actions"><button disabled={!canJump} onClick={()=>jumpComment(item)}>К тексту ↗</button><button onClick={()=>onChange({...project,comments:project.comments.map(other=>other.id===item.id?{...other,resolved:!other.resolved}:other)})}>{item.resolved?'Открыть снова':'Закрыть'}</button>
-              <button disabled={!commentTarget.length} title="Заменить привязку текущим выделением в сценарии" onClick={()=>{onChange({...project,comments:project.comments.map(other=>other.id===item.id?{...other,blockId:commentTarget[0].blockId,anchors:commentTarget.map(anchor=>({...anchor}))}:other)});setFocusedComment(item.id);}}>Привязать к выделению</button>
+            <div className="review-actions"><button disabled={!canJump} onClick={()=>jumpComment(item)}>К тексту ↗</button><button title={item.resolved?'Вернуть в открытые комментарии':'Закрыть замечание и убрать подсветку текста'} onClick={()=>{if(focusedComment===item.id)setFocusedComment(null);changeComments(items=>items.map(other=>other.id===item.id?{...other,resolved:!other.resolved}:other));}}>{item.resolved?'Открыть снова':'Закрыть'}</button>
+              <button disabled={!commentTarget.length} title="Заменить привязку текущим выделением в сценарии" onClick={()=>{changeComments(items=>items.map(other=>other.id===item.id?{...other,blockId:commentTarget[0].blockId,anchors:commentTarget.map(anchor=>({...anchor}))}:other));setFocusedComment(item.id);}}>Привязать к выделению</button>
             </div>
           </article>;
         })}
@@ -359,7 +364,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         <textarea ref={commentInput} aria-label="Новый комментарий" value={comment} placeholder="Комментарий… · Ctrl+Alt+M" onChange={event=>setComment(event.target.value)}/>
         <button className="comment-submit" disabled={!comment.trim()||(!commentTarget.length&&!selected)} onClick={()=>{
           const item=commentTarget.length?createRangeComment(comment.trim(),commentTarget):{id:crypto.randomUUID(),blockId:active,text:comment.trim(),createdAt:new Date().toISOString()};
-          onChange({...project,comments:[...project.comments,item]});setComment('');setFocusedComment(item.id);setCommentState('open');
+          changeComments(items=>[...items,item]);setComment('');setFocusedComment(item.id);setCommentState('open');
         }}>Добавить комментарий</button>
       </div>
       <div className="inspector-section dictionary"><select aria-label="Справочник автодополнения" value={dictionary} onChange={e=>{setDictionary(e.target.value as Dictionary);setCandidate('');setEditing(null);}}>{Object.entries(dictionaryLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select>
