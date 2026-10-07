@@ -19,12 +19,15 @@
 [data-theme=light] .app .bar-track{background:#d6e5eb}
 [data-theme=light] .app .production-panel,[data-theme=light] .app .director-panel{color:#19333f;scrollbar-color:#94bac9 #edf3f5}
 [data-theme=light] .app .production-panel th,[data-theme=light] .app .production-panel td{border-color:#c4d9e2!important;color:#19333f!important}
+[data-theme=light] .app .production-panel small{color:#315f71!important}
 [data-theme=light] .app .director-summary,[data-theme=light] .app .director-toolbar,[data-theme=light] .app .director-columns{background:#e3eef2;border-color:#c4d9e2;color:#19333f}
 [data-theme=light] .app .director-scene,[data-theme=light] .app .director-empty,[data-theme=light] .app .director-statbar,[data-theme=light] .app .director-notice{background:#f7fbfc;border-color:#c4d9e2;color:#294c5c}
 [data-theme=light] .app .director-scene>header,[data-theme=light] .app .director-table th{background:#dcebf0;border-color:#b8d2dd;color:#294c5c}
 [data-theme=light] .app .director-panel h2,[data-theme=light] .app .director-panel h3,[data-theme=light] .app .director-summary p,[data-theme=light] .app .director-empty p,[data-theme=light] .app .director-statbar b,[data-theme=light] .app .director-scene>header small,[data-theme=light] .app .director-scene>header>span,[data-theme=light] .app .director-columns p,[data-theme=light] .app .director-ignored{color:#294c5c}
 [data-theme=light] .app .director-secondary{background:#e3eef2;color:#245467;border-color:#a7c8d6}
 .theme-switch{min-width:36px;font-size:17px;padding:7px 10px}
+.shot-schedule-state{display:block;margin:9px 0;color:#75c7d5;font-size:10px;line-height:1.6}
+[data-theme=light] .shot-schedule-state{color:#087d92}
 .budget-stats{margin-top:24px}.budget-stats h2{font-size:17px}.statistics-table{width:100%;border-collapse:collapse;font-size:12px}.statistics-table th,.statistics-table td{text-align:left;padding:10px;border-bottom:1px solid #29424e}.statistics-table th{color:#72bfce}.statistics-table td:last-child{text-align:right}
 [data-theme=light] .statistics-table th{color:#087d92}[data-theme=light] .statistics-table th,[data-theme=light] .statistics-table td{border-color:#c4d9e2}
 @media print{.theme-switch{display:none!important}}

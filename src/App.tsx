@@ -69,7 +69,7 @@ export default function App(){
       <main className="main"><div className="editor-heading"><div><span className="eyebrow">ПРОЕКТ / {title.toLocaleUpperCase()}</span><h1>{tab==='script'?'Редактор сценария':title}<span className="heading-dot"/></h1></div><div className="save-indicator"><span className={status.startsWith('Все')?'saved-dot':'pending-dot'}/>{status}</div></div>
         {tab==='script'?<ScreenplayEditor project={project} onChange={update} active={active} onActive={setActive} zen={zen} onZen={()=>setZen(value=>!value)}/>
         :tab==='schedule'||tab==='calls'?<ProductionPanel project={project} onChange={update} mode={tab}/>
-        :tab==='director'?<DirectorPanel project={project} onChange={update}/>
+        :tab==='director'?<DirectorPanel project={project} onChange={update} onSchedule={()=>navigate('schedule')}/>
         :tab==='stats'?<StatisticsPanel project={project}/>
         
         :['development','cards','locations','documents','settings','tools'].includes(tab)?<DevelopmentPanel key={project.id} project={project} onChange={update} mode={tab as DevelopmentMode}/>
