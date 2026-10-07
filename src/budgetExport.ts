@@ -1,6 +1,7 @@
 import { getBudgetSummary, budgetCategoryLabel } from './budget';
 import type { Project } from './domain';
-import { Document, Packer, PageOrientation, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { Document, Packer, PageOrientation } from 'docx';
+import { reportDocxFooter, reportDocxSection, reportDocxTitle, reportHtml, type ReportSection } from './reportDesign';
 
 type Section = { title: string; rows: string[][] };
 const money = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 });
@@ -36,19 +37,22 @@ export function exportBudgetCsv(project: Project): void {
   download(new Blob(['\ufeff', rows.map(row => row.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${filename(project.title)}.csv`);
 }
 export async function exportBudgetDocx(project: Project): Promise<void> {
-  const document = new Document({ sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } }, children: [
-    new Paragraph({ children: [new TextRun({ text: project.title, size: 32, bold: true })] }),
-    new Paragraph({ text: 'Смета и фактические расходы', spacing: { after: 220 } }),
-    ...sections(project).flatMap(section => [new Paragraph({ children: [new TextRun({ text: section.title, bold: true, size: 24 })], keepNext: true, spacing: { before: 220, after: 100 } }),
-      new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: section.rows.map((row, index) => new TableRow({ tableHeader: index === 0, children: row.map(value => new TableCell({ children: value.split('\n').map(text => new Paragraph({ children: [new TextRun({ text, font: 'Arial', size: 18, bold: index === 0 })] })) })) })) })]),
+  const document = new Document({ title: 'Смета и фактические расходы', creator: 'KinoKIT', styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
+    sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
+    footers: { default: reportDocxFooter(project.title) }, children: [
+    ...reportDocxTitle('Смета и фактические расходы', project.title),
+    ...styledSections(project).flatMap(reportDocxSection),
   ] }] });
   download(await Packer.toBlob(document), `${filename(project.title)}.docx`);
 }
-const escape = (value: string) => value.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
+function styledSections(project: Project): ReportSection[] {
+  return sections(project).map(section => ({ heading: section.title, rows: section.rows,
+    header: section.title !== 'Основа расчёта', kind: section.title === 'Итоги проекта' ? 'summary' : undefined }));
+}
 export function printBudget(project: Project): void {
-  const data = sections(project);
+  const data = styledSections(project);
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати сметы.');
-  popup.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escape(filename(project.title))}</title><style>body{font:11pt Arial;color:#111;margin:24px}h1{font-size:20pt}h2{font-size:14pt;break-after:avoid}table{border-collapse:collapse;width:100%;margin-bottom:18px}td,th{border:1px solid #a5b5bd;padding:7px;text-align:left;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#edf3f5}tr{break-inside:avoid}button{padding:10px 18px}@page{size:A4 landscape;margin:12mm}@media print{button{display:none}body{margin:0}}</style></head><body><button onclick="window.print()">Печать / сохранить PDF</button><h1>${escape(project.title)}</h1><p>Смета и фактические расходы · полный проект</p>${data.map(section => `<h2>${escape(section.title)}</h2><table>${section.rows.map((row, index) => `<tr>${row.map(value => index === 0 ? `<th>${escape(value)}</th>` : `<td>${escape(value)}</td>`).join('')}</tr>`).join('')}</table>`).join('')}</body></html>`);
+  popup.document.write(reportHtml('Смета и фактические расходы', project.title, data, true));
   popup.document.close(); popup.focus();
 }

@@ -1,7 +1,8 @@
 import type { Project } from './domain';
 import { groupDirectorShots, type StoryboardImage } from './director';
 import { budgetCategoryLabel, getBudgetSummary, validateActualExpenses, validateBudgetItems, type ActualExpense, type BudgetItem } from './budget';
-import { AlignmentType, Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import { Document, Packer } from 'docx';
+import { reportDocxFooter, reportDocxSection, reportDocxTitle, reportHtml, type ReportSection } from './reportDesign';
 
 export interface ScheduledScene {
   blockId: string; sourceTitle: string; sourceSignature: string; start: string; end: string; notes: string;
@@ -453,7 +454,7 @@ export function validateProduction(value: unknown): ProductionData {
     sceneResources: structuredClone(sceneResources) });
 }
 
-export interface ProductionSection { heading: string; rows: string[][] }
+export interface ProductionSection extends ReportSection {}
 export interface ProductionReport { title: string; subtitle: string; sections: ProductionSection[] }
 const currency = (value: number) => `${value.toLocaleString('ru-RU')} ₽`;
 export function productionReport(project: Project, mode: 'schedule' | 'calls', dayId?: string): ProductionReport {
@@ -466,13 +467,30 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
   const sections: ProductionSection[] = [];
   days.forEach(day => {
     const number = data.days.indexOf(day) + 1;
+    if (mode === 'calls') {
+      sections.push({ heading: 'ВЫЗОВ НА СМЕНУ', kind: 'summary', rows: [
+        ['Общий вызов / начало смены', day.start || 'Не назначено'], ['Смена / дата', `${number} · ${day.date || 'Дата не назначена'}`],
+        ['Место сбора', day.location || 'Не назначено'], ['Адрес', day.address || 'Не указан'],
+        ['Окончание смены', day.end || 'Не назначено'],
+      ] });
+      const callTime = (member: CastMember | CrewMember) => day.callOverrides[member.id] ?? (member.call || day.start);
+      // Chronological call order is for the report only; production assignments remain unchanged.
+      const byCall = (a: CastMember | CrewMember, b: CastMember | CrewMember) => (callTime(a) || '99:99').localeCompare(callTime(b) || '99:99');
+      sections.push({ heading: 'Вызов актёров', kind: 'calls', header: true, rows: [['Вызов', 'Актёр', 'Персонаж', 'Контакт'],
+        ...castForDay(day, data, scenes).sort(byCall).map(member => [callTime(member) || 'Не назначен', member.actor || 'Не назначен', member.character, member.contact])] });
+      sections.push({ heading: 'Вызов съёмочной группы', kind: 'calls', header: true, rows: [['Вызов', 'Имя', 'Должность', 'Контакт'],
+        ...crewForDay(day, data, scenes).sort(byCall).map(member => [callTime(member) || 'Не назначен', member.name, member.role, member.contact])] });
+      if (day.callNotes) sections.push({ heading: 'Важные указания для группы', rows: [[day.callNotes]] });
+    }
+    if (mode === 'schedule') {
     sections.push({ heading: `День ${number} · ${day.date || 'Дата не назначена'}`, rows: [
       ['Смена', `${day.start || '—'} — ${day.end || '—'}`], ['Локация', day.location || '—'],
       ['Адрес', day.address || '—'], ['Примечания', day.notes || '—'],
     ] });
+    } else if (day.notes) sections.push({ heading: 'Примечания к смене', rows: [[day.notes]] });
     if (day.lunch) {
       const warning = getLunchWarning(day);
-      sections.push({ heading: 'Обед', rows: [['Время перерыва', `${day.lunch.start || '—'} — ${day.lunch.end || '—'}`],
+      sections.push({ heading: 'Обед · перерыв для группы', kind: 'break', rows: [['Время перерыва', `${day.lunch.start || '—'} — ${day.lunch.end || '—'}`],
         ['Примечания', day.lunch.notes || '—'], ['Длительность, часов', String(getLunchHours(day))],
         ...(warning ? [['Проверьте время', `${warning} Перерыв не вычтен из рабочего времени.`]] : [])] });
     }
@@ -500,12 +518,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       : [['Наименование / адрес', 'Единиц аренды', '₽ / единицу', 'Стоимость'], ...rentals.map(location =>
         [[location.name, location.address].filter(Boolean).join('\n'), String(location.quantity), currency(location.rate), currency(location.rate * location.quantity)])] });
     if (mode === 'calls') {
-      sections.push({ heading: 'Актёры', rows: [['Персонаж', 'Актёр', 'Вызов', 'Контакт'],
-        ...castForDay(day, data, scenes).map(member => [member.character, member.actor || 'Не назначен', day.callOverrides[member.id] ?? (member.call || day.start), member.contact])] });
-      sections.push({ heading: 'Группа', rows: [['Должность', 'Имя', 'Вызов', 'Контакт'],
-        ...crewForDay(day, data, scenes).map(member => [member.role, member.name, day.callOverrides[member.id] ?? (member.call || day.start), member.contact])] });
       sections.push({ heading: 'Оборудование', rows: [['Наименование', 'Количество'], ...equipmentForDay(day, data, scenes).map(item => [item.name, String(item.quantity)])] });
-      if (day.callNotes) sections.push({ heading: 'Указания для группы', rows: [[day.callNotes]] });
     } else {
       sections.push({ heading: 'Оборудование смены', rows: [['Наименование', 'Количество', '₽ / единицу', 'Стоимость'],
         ...equipmentForDay(day, data, scenes).map(item => [item.name, String(item.quantity), currency(item.rate), currency(item.rate * item.quantity)])] });
@@ -556,31 +569,28 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       ['Основа расчёта', 'Назначения актёров и группы объединяются без повторов внутри смены. У наследуемого оборудования и аренды берётся максимальное количество по сценам. Явные назначения смены имеют приоритет. Дополнительные проектные статьи учитываются один раз. Оплата отмечается вручную.']] });
     if (financials!.warnings.length) sections.push({ heading: 'Требует уточнения', rows: financials!.warnings.map(message => [message]) });
   }
-  return { title: mode === 'calls' ? 'Вызывной лист' : 'Календарно-постановочный план', subtitle: project.title, sections };
+  return { title: mode === 'calls' ? 'Вызывной лист' : 'Календарно-постановочный план', subtitle: project.title,
+    sections: sections.map(section => ({ ...section,
+      header: section.header ?? (section.rows[0]?.length > 2 || ['Арендованные локации', 'Оборудование'].includes(section.heading)),
+      kind: section.kind ?? (section.heading.includes('уточнения') ? 'warning' : section.heading.startsWith('День ') ? 'day' : undefined),
+    })) };
 }
 export async function exportProductionDocx(project: Project, mode: 'schedule' | 'calls', dayId?: string) {
   const report = productionReport(project, mode, dayId);
-  const document = new Document({ styles: { default: { document: { run: { font: 'Arial', size: 22 } } } }, sections: [{
+  const document = new Document({ title: report.title, creator: 'KinoKIT', styles: { default: { document: { run: { font: 'Arial', size: 20 } } } }, sections: [{
     properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 850, right: 850, bottom: 850, left: 850 } } },
-    children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: report.title, bold: true, size: 32 })] }),
-      new Paragraph({ alignment: AlignmentType.CENTER, text: report.subtitle, spacing: { after: 240 } }),
-      ...report.sections.flatMap(section => [new Paragraph({ children: [new TextRun({ text: section.heading, bold: true, size: 26 })], keepNext: true, spacing: { before: 240, after: 120 } }),
-        new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: section.rows.map((row, index) => new TableRow({
-          cantSplit: true, children: row.map(text => new TableCell({ children: [new Paragraph({ children: [new TextRun({ text, bold: index === 0 && row.length > 2 })] })] })),
-        })) })])],
+    footers: { default: reportDocxFooter(report.subtitle) },
+    children: [...reportDocxTitle(report.title, report.subtitle), ...report.sections.flatMap(reportDocxSection)],
   }] });
   const url = URL.createObjectURL(await Packer.toBlob(document));
   const link = window.document.createElement('a');
   link.href = url; link.download = `${project.title.replace(/[<>:"/\\|?*]/g, '_') || 'KinoKIT'} — ${report.title}.docx`; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-const escapeHTML = (text: string) => text.replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
 export function printProduction(project: Project, mode: 'schedule' | 'calls', dayId?: string): void {
   const report = productionReport(project, mode, dayId);
   const printWindow = window.open('', '_blank', 'width=1000,height=800');
   if (!printWindow) throw new Error('Разрешите всплывающие окна для печати КПП и вызывных листов.');
-  printWindow.document.write(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>${escapeHTML(report.title)}</title><style>
-    body{font:12pt Arial,sans-serif;color:#111;margin:24px}h1{font-size:20pt}h2{font-size:14pt;break-after:avoid}table{width:100%;border-collapse:collapse;margin-bottom:16px}td{border:1px solid #aaa;padding:7px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}tr{break-inside:avoid}button{padding:10px 18px}@page{size:A4;margin:15mm}@media print{button{display:none}body{margin:0}}
-    </style></head><body><button onclick="window.print()">Печать / сохранить PDF</button><h1>${escapeHTML(report.title)}</h1><p>${escapeHTML(report.subtitle)}</p>${report.sections.map(section => `<h2>${escapeHTML(section.heading)}</h2><table>${section.rows.map(row => `<tr>${row.map(cell => `<td>${escapeHTML(cell)}</td>`).join('')}</tr>`).join('')}</table>`).join('')}</body></html>`);
+  printWindow.document.write(reportHtml(report.title, report.subtitle, report.sections));
   printWindow.document.close(); printWindow.focus();
 }

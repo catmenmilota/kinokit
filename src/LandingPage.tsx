@@ -29,10 +29,10 @@ function Preview({ src, alt, label, onOpen, hero = false }: { src: string; alt: 
 }
 
 const features = [
-  { number: '01', title: 'Сценарий', text: 'Пишите в непрерывном редакторе, переходите между сценами и оставляйте комментарии к фрагментам текста.', detail: 'Текст → сцены' },
+  { number: '01', title: 'Сценарий', text: 'Пишите в непрерывном или постраничном редакторе. Автодополняйте персонажей, объединяйте блоки Backspace и обсуждайте выделенный текст.', detail: 'Текст → сцены' },
   { number: '02', title: 'Режиссёрский сценарий', text: 'Разложите действие на кадры. Опишите план, камеру, звук и хронометраж, добавьте изображения раскадровки.', detail: 'Сцены → кадры' },
   { number: '03', title: 'Календарный план', text: 'Распределяйте сцены и кадры по съёмочным дням. Назначайте актёров, группу, оборудование и локации.', detail: 'Кадры → смены' },
-  { number: '04', title: 'Вызывные листы', text: 'Соберите состав смены, контакты и время вызова. Подготовьте лист для выбранного съёмочного дня.', detail: 'Смена → команда' },
+  { number: '04', title: 'Вызывные листы', text: 'Время вызова — в начале листа, рядом с именами и контактами. Обед, расписание и ресурсы смены собраны в документ для команды.', detail: 'Смена → команда' },
   { number: '05', title: 'Смета и расходы', text: 'Сведите ставки ресурсов и дополнительные статьи. Вносите фактические расходы и сравнивайте их с планом.', detail: 'План → факт' },
   { number: '06', title: 'Заметки и задачи', text: 'Сохраняйте идеи и ведите задачи на доске. Связывайте их со сценами и сменами, чтобы возвращаться к контексту.', detail: 'Идеи → действия' },
 ];
@@ -51,7 +51,7 @@ export default function LandingPage({ onOpen }: LandingPageProps) {
     <a className="landing-skip" href="#landing-content">Перейти к содержимому</a>
     <header className="landing-header landing-container">
       <a className="landing-brand" href="#" aria-label="KinoKIT — начало"><Whale/><span>Kino<span>KIT</span></span></a>
-      <nav aria-label="Навигация по странице"><a href="#landing-tools">Инструменты</a><a href="#landing-workflow">Процесс</a><a href="#landing-team">Совместная работа</a></nav>
+      <nav aria-label="Навигация по странице"><a href="#landing-tools">Инструменты</a><a href="#landing-space">Ваше пространство</a><a href="#landing-team">Совместная работа</a></nav>
       <div className="landing-header-actions"><button className="landing-theme" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?'Включить светлую тему':'Включить тёмную тему'} title={theme==='dark'?'Светлая тема':'Тёмная тема'}>{theme==='dark'?'☼':'◐'}</button><button className="landing-open" onClick={onOpen}>Открыть <Arrow diagonal/></button></div>
     </header>
     <main id="landing-content">
@@ -60,7 +60,7 @@ export default function LandingPage({ onOpen }: LandingPageProps) {
           <h1>История,<br/>которая станет<br/><span>кино.</span></h1>
           <p className="landing-lead">От первой реплики до последней смены. Пишите сценарий, собирайте кадры и планируйте съёмки в одном пространстве.</p>
           <button className="landing-primary" onClick={onOpen}>Открыть KinoKIT <Arrow/></button>
-          <p className="landing-access-note">Работайте с локальным проектом. Регистрация аккаунта — по приглашению.</p>
+          <p className="landing-access-note">Локально — без аккаунта. Вместе — по ссылке.<br/>Регистрация аккаунта — по приглашению.</p>
         </div>
         <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><div className="landing-preview-switch" role="group" aria-label="Превью инструментов">{(['editor','schedule','budget'] as const).map(key=><button key={key} aria-pressed={preview===key} onClick={()=>setPreview(key)}>{previews[key].label}</button>)}</div><Preview key={preview} src={`/landing/${preview}.png`} alt={previews[preview].alt} label={previews[preview].label} onOpen={onOpen} hero/><div className="landing-visual-caption"><span><i/> Реальный интерфейс. Ваша следующая история.</span><Whale/></div></div>
       </section>
@@ -73,8 +73,16 @@ export default function LandingPage({ onOpen }: LandingPageProps) {
         <div className="landing-section-heading"><div><p className="landing-eyebrow">ОТ ТЕКСТА К ПЛОЩАДКЕ</p><h2>Держите план<br/>перед глазами.</h2></div><p>КПП помогает распределять работу по сменам. Смета собирает плановые расходы, а фактические записи показывают, что уже внесено.</p></div>
         <div className="landing-showcases"><div><Preview src="/landing/schedule.png" alt="Календарно-постановочный план KinoKIT с назначенными сценами и съёмочными днями" label="КПП и съёмочные дни" onOpen={onOpen}/><h3>У каждой сцены — своё место в плане</h3><p>Целые сцены и отдельные кадры, состав смены, ресурсы и вызывные листы.</p></div><div><Preview src="/landing/budget.png" alt="Смета и фактические расходы KinoKIT с итогами и статьями расходов" label="Смета и факт" onOpen={onOpen}/><h3>План и расходы в одном контексте</h3><p>Ставки участников и ресурсов, дополнительные статьи, внесённые расходы и статус оплаты.</p></div></div>
       </section>
+      <section id="landing-space" className="landing-section landing-container">
+        <div className="landing-section-heading"><div><p className="landing-eyebrow">ВАШЕ РАБОЧЕЕ ПРОСТРАНСТВО</p><h2>В вашем темпе.<br/>На вашем экране.</h2></div><p>От короткой заметки на телефоне до документа, который удобно взять на съёмочную площадку.</p></div>
+        <div className="landing-space-grid">
+          <article className="landing-feature"><span className="landing-feature-number">НА ЛЮБОМ ЭКРАНЕ</span><h3>Продолжайте на телефоне</h3><p>Сценарий по ширине экрана, выдвижное меню и отдельная панель комментариев. Формы и задачи адаптируются к узкому окну.</p><ul><li>Крупные кнопки и читаемый текст</li><li>Полное меню проекта и навигация по сценам</li><li>Левая и правая панели редактора по выбору</li></ul></article>
+          <article className="landing-feature"><span className="landing-feature-number">ЛИЧНЫЕ НАСТРОЙКИ</span><h3>Редактор под вашу привычку</h3><p>Выберите KinoKIT или стиль KIT Scenarist, светлую или тёмную тему. Настройте плотность, подсветку и переходы Enter/Tab.</p><ul><li>Номера сцен и реплик, превью навигатора</li><li>Диагностика структуры и цель по словам</li><li>Типографика с просмотром изменений</li></ul></article>
+          <article className="landing-feature"><span className="landing-feature-number">ДОКУМЕНТЫ ДЛЯ КОМАНДЫ</span><h3>Главное видно сразу</h3><p>Вызывные, КПП, смета и режиссёрский сценарий получили общее оформление для Word и печати в PDF.</p><ul><li>Время вызова в начале вызывного</li><li>Контакты рядом с участниками, обед отдельным блоком</li><li>Раскадровки, реплики и дополнительные поля в экспорте</li></ul></article>
+        </div>
+      </section>
       <section id="landing-team" className="landing-team landing-container">
-        <div className="landing-team-mark" aria-hidden="true"><Whale/></div><div className="landing-team-copy"><p className="landing-eyebrow">РАБОТА НАД ОБЩИМ ПРОЕКТОМ</p><h2>Одна история.<br/>Несколько взглядов.</h2><p>Обсуждайте фрагменты сценария в комментариях, отмечайте задачи и передавайте проект коллегам.</p><p className="landing-collaboration-note">Независимые правки объединяются автоматически. Пересекающиеся изменения требуют выбора варианта; посимвольной синхронизации в реальном времени пока нет.</p></div>
+        <div className="landing-team-mark" aria-hidden="true"><Whale/></div><div className="landing-team-copy"><p className="landing-eyebrow">РАБОТА НАД ОБЩИМ ПРОЕКТОМ</p><h2>Одна история.<br/>Несколько взглядов.</h2><p>Видьте участников, их открытые разделы, курсоры и выделения в сценарии. Нажмите на участника, чтобы перейти к его месту в проекте.</p><ul className="landing-team-benefits"><li><b>Ссылка для каждого.</b> Разрешите редактирование или создайте именованную ссылку чтения с выбранными разделами: от сценария до сметы и вызывных.</li><li><b>Понятный доступ.</b> Анонимная работа по ссылке или доступ разрешённых аккаунтов. Регистрация — по приглашению, без почтовых рассылок.</li><li><b>Контекст рядом.</b> Комментарии к тексту, заметки и задачи остаются в общем проекте.</li></ul><p className="landing-collaboration-note">Участники и правки обновляются периодически. Независимые изменения объединяются автоматически; пересекающиеся требуют выбора варианта.</p></div>
       </section>
       <section className="landing-cta landing-container"><div><p className="landing-eyebrow">ВАША СЛЕДУЮЩАЯ ИСТОРИЯ</p><h2>Начните с первой реплики.</h2><p>Откройте проект и продолжите работу там, где вам удобно.</p></div><button className="landing-primary" onClick={onOpen}>Открыть KinoKIT <Arrow/></button></section>
     </main>

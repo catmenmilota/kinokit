@@ -1,75 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { getScenes, type Project } from './domain';
 import { MAX_STORYBOARD_SIZE, MAX_STORYBOARD_TOTAL, createDirectorShot, formatDirectorDuration, generateDirector, getDirector, getDirectorCell, getDirectorStatistics, getShotSourceStatus, groupDirectorShots, insertDirectorShotAfter, removeDirectorShot, reorderDirectorShot, sourceActions, type DirectorData, type DirectorShot, type StoryboardImage } from './director';
+import { exportDirectorDocx, printDirector } from './directorExport';
 import './director.css';
 
 export interface DirectorPanelProps { project: Project; onChange: (next: Project) => void; onSchedule?: () => void }
 const bytes = (size: number) => `${(size / 1024 / 1024).toFixed(2)} МиБ`;
 const sourceLabels = { manual: 'Ручной кадр', current: 'Связан с текстом', changed: 'Исходник изменён', deleted: 'Исходник удалён' };
 const uuid = () => crypto.randomUUID();
-function escapeHTML(value: string) { return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]!)); }
 function loadImage(data: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = () => reject(new Error('Не удалось прочитать изображение раскадровки.')); image.src = data; });
 }
 function readImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error(`Не удалось прочитать ${file.name}.`)); reader.readAsDataURL(file); });
-}
-function filename(title: string) { return title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'Сценарий'; }
-
-export async function exportDirectorDocx(project: Project): Promise<void> {
-  const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, PageOrientation, AlignmentType, Header, PageNumber, ImageRun, HeadingLevel } = await import('docx');
-  const director = getDirector(project); const statistics = getDirectorStatistics(project);
-  const headings = ['Кадр', 'Описание', 'План / крупность', 'Камера', 'Движение', 'Звук', 'Сек.', 'Раскадровка', ...director.columns.map(column => column.name)];
-  const children: (InstanceType<typeof Paragraph> | InstanceType<typeof Table>)[] = [
-    new Paragraph({ heading: HeadingLevel.TITLE, children: [new TextRun({ text: project.title, font: 'Arial', size: 32 })] }),
-    new Paragraph({ children: [new TextRun({ text: `Режиссёрский сценарий · ${statistics.shots} кадров · указанный хронометраж ${formatDirectorDuration(statistics.duration)}`, size: 20 })], spacing: { after: 200 } }),
-  ];
-  const textCell = (text: string, header = false) => new TableCell({ children: text.split('\n').map(line => new Paragraph({ children: [new TextRun({ text: line, font: 'Arial', size: header ? 17 : 16, bold: header })], spacing: { after: 70 } })), shading: header ? { fill: 'DDE7EB' } : undefined });
-  let frame = 0;
-  for (const group of groupDirectorShots(project).filter(item => item.shots.length)) {
-    children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: `${group.number ? `${group.number}. ` : ''}${group.title}`, font: 'Arial', size: 23 })], spacing: { before: 240, after: 140 } }));
-    const rows = [new TableRow({ tableHeader: true, children: headings.map(heading => textCell(heading, true)) })];
-    for (const shot of group.shots) {
-      frame++;
-      const imageParagraphs: InstanceType<typeof Paragraph>[] = [];
-      for (const image of shot.storyboards) {
-        try {
-          const decoded = await loadImage(image.data);
-          let data = image.data; let type: 'jpg' | 'png' | 'gif' = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType === 'image/gif' ? 'gif' : 'png';
-          if (image.mimeType === 'image/webp') {
-            const canvas = document.createElement('canvas'); canvas.width = decoded.naturalWidth; canvas.height = decoded.naturalHeight;
-            const context = canvas.getContext('2d'); if (!context) throw new Error('Не удалось подготовить WebP к экспорту.');
-            context.drawImage(decoded, 0, 0); data = canvas.toDataURL('image/png'); type = 'png';
-          }
-          const ratio = Math.min(125 / decoded.naturalWidth, 95 / decoded.naturalHeight, 1);
-          imageParagraphs.push(new Paragraph({ children: [new ImageRun({ type, data, transformation: { width: Math.max(1, Math.round(decoded.naturalWidth * ratio)), height: Math.max(1, Math.round(decoded.naturalHeight * ratio)) }, altText: { name: image.name, description: image.name, title: image.name } })], spacing: { after: 80 } }));
-          imageParagraphs.push(new Paragraph({ children: [new TextRun({ text: image.name, size: 14 })] }));
-        } catch (error) { throw new Error(`Кадр ${frame}, «${image.name}»: ${error instanceof Error ? error.message : String(error)}`); }
-      }
-      const imageCell = new TableCell({ children: imageParagraphs.length ? imageParagraphs : [new Paragraph('—')] });
-      const state = getShotSourceStatus(project, shot);
-      rows.push(new TableRow({ children: [textCell(`${frame}\n${sourceLabels[state]}`), textCell(shot.description), textCell(shot.framing), textCell(shot.camera), textCell(shot.movement), textCell(shot.sound), textCell(shot.duration ? String(shot.duration) : '—'), imageCell, ...director.columns.map(column => textCell(getDirectorCell(project, shot, column)))] }));
-    }
-    children.push(new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows }));
-  }
-  const output = new Document({ creator: 'KinoKIT', title: `${project.title} — режиссёрский сценарий`, sections: [{ properties: { page: { size: { orientation: PageOrientation.LANDSCAPE, width: 16838, height: 11906 }, margin: { top: 567, right: 567, bottom: 567, left: 567 } } }, headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ children: [PageNumber.CURRENT], size: 16 })] })] }) }, children }] });
-  const blob = await Packer.toBlob(output); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${filename(project.title)} — режиссёрский сценарий.docx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-export async function printDirector(project: Project): Promise<void> {
-  const popup = window.open('', '_blank'); if (!popup) throw new Error('Разрешите всплывающее окно для печати режиссёрского сценария.');
-  const director = getDirector(project); const statistics = getDirectorStatistics(project); let frame = 0;
-  const headings = ['Кадр', 'Описание', 'План / крупность', 'Камера', 'Движение', 'Звук', 'Сек.', 'Раскадровка', ...director.columns.map(column => column.name)];
-  const tables = groupDirectorShots(project).filter(group => group.shots.length).map(group => `<section><h2>${escapeHTML(`${group.number ? `${group.number}. ` : ''}${group.title}`)}</h2><table><thead><tr>${headings.map(heading => `<th>${escapeHTML(heading)}</th>`).join('')}</tr></thead><tbody>${group.shots.map(shot => {
-    const cells = [String(++frame), shot.description, shot.framing, shot.camera, shot.movement, shot.sound, shot.duration ? String(shot.duration) : '—'];
-    return `<tr>${cells.map(cell => `<td>${escapeHTML(cell)}</td>`).join('')}<td class="storyboard-cell">${shot.storyboards.map(image => `<figure><img src="${escapeHTML(image.data)}" alt="${escapeHTML(image.name)}"/><figcaption>${escapeHTML(image.name)}</figcaption></figure>`).join('')}</td>${director.columns.map(column => `<td>${escapeHTML(getDirectorCell(project, shot, column))}</td>`).join('')}</tr>`;
-  }).join('')}</tbody></table></section>`).join('');
-  popup.document.write(`<!doctype html><html lang="ru"><head><meta charset="UTF-8"/><title>${escapeHTML(project.title)} — режиссёрский сценарий</title><style>@page{size:A4 landscape;margin:10mm;@top-right{content:counter(page);font:8pt Arial}}*{box-sizing:border-box}body{margin:15px;color:#222;font:10px/1.45 Arial,sans-serif}h1{font-size:23px;margin-bottom:8px}h2{font-size:14px;margin:25px 0 10px;break-after:avoid}table{width:100%;border-collapse:collapse;table-layout:fixed}thead{display:table-header-group}tr{break-inside:avoid}th,td{border:1px solid #87949e;padding:7px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}th{background:#e2ecef;text-align:left;font-size:9px}th:first-child{width:5%}th:nth-child(2){width:22%}th:nth-child(7){width:5%}.storyboard-cell{width:16%}figure{margin:0 0 7px}img{display:block;width:100%;height:auto;max-height:160px;object-fit:contain}figcaption{font-size:8px;margin-top:3px}p{color:#4c5866}.print-hint{background:#edf3f5;padding:12px;border-radius:8px;font-size:12px}@media print{body{margin:0}.print-hint{display:none}h1{font-size:18px}td,th{padding:5px;font-size:8px}}</style></head><body><div class="print-hint">В диалоге печати выберите «Сохранить как PDF». Формат: A4, альбомная ориентация.</div><h1>${escapeHTML(project.title)}</h1><p>Режиссёрский сценарий · ${statistics.shots} кадров · указанный хронометраж ${formatDirectorDuration(statistics.duration)}</p>${tables}</body></html>`);
-  popup.document.close();
-  try {
-    await Promise.all(Array.from(popup.document.images).map(image => image.complete ? image.naturalWidth ? Promise.resolve() : Promise.reject(new Error(`Не удалось прочитать «${image.alt}».`)) : new Promise<void>((resolve, reject) => { image.onload = () => resolve(); image.onerror = () => reject(new Error(`Не удалось прочитать «${image.alt}».`)); })));
-    popup.focus(); popup.print();
-  } catch (error) { popup.close(); throw error; }
 }
 
 export default function DirectorPanel({ project, onChange, onSchedule }: DirectorPanelProps) {
@@ -140,6 +83,3 @@ export default function DirectorPanel({ project, onChange, onSchedule }: Directo
     <input className="director-file-input" ref={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple onChange={event => { void acceptImages(event.target.files); event.target.value = ''; }}/>
   </div>;
 }
-
-
-
