@@ -4,6 +4,11 @@
     # HTML и сведения о сборке проверяются заново при обновлении страницы.
     @entry not path /assets/*
     header @entry Cache-Control "no-cache"
-    try_files {path} /index.html
-    file_server
+    handle /api/* {
+        reverse_proxy collaboration:8787
+    }
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
 }

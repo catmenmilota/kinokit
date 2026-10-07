@@ -1,6 +1,21 @@
 services:
   kinokit:
     build: .
+    depends_on:
+      - collaboration
     ports:
       - "3030:80"
     restart: unless-stopped
+  collaboration:
+    build:
+      context: .
+      target: collaboration
+    environment:
+      KINOKIT_DATA_DIR: /data
+      KINOKIT_BOOTSTRAP_TOKEN: ${KINOKIT_BOOTSTRAP_TOKEN:-}
+    volumes:
+      - collaboration-data:/data
+    restart: unless-stopped
+
+volumes:
+  collaboration-data:

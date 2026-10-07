@@ -1,0 +1,240 @@
+import { createServer } from 'node:http';
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { createAuth } from './auth.mjs';
+
+const directory = resolve(process.env.KINOKIT_DATA_DIR || '/data');
+const port = Number(process.env.PORT || 8787);
+const maxBody = 16 * 1024 * 1024;
+const queues = new Map();
+const blockTypes = new Set(['scene', 'action', 'character', 'dialogue', 'lyrics', 'parenthetical', 'title', 'transition', 'participants', 'note', 'textnote']);
+const id = () => randomBytes(16).toString('hex');
+const token = () => randomBytes(32).toString('base64url');
+const hash = value => createHash('sha256').update(value).digest('hex');
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const problem = (status, message) => Object.assign(new Error(message), { status });
+
+function validateBlocks(blocks) {
+  if (!Array.isArray(blocks) || !blocks.length || blocks.length > 100000) return false;
+  const seen = new Set();
+  return blocks.every(block => {
+    if (!object(block) || typeof block.id !== 'string' || !block.id || seen.has(block.id)
+      || !blockTypes.has(block.type) || typeof block.text !== 'string') return false;
+    seen.add(block.id);
+    return block.runs === undefined || (Array.isArray(block.runs)
+      && block.runs.every(run => object(run) && typeof run.text === 'string')
+      && block.runs.map(run => run.text).join('') === block.text);
+  });
+}
+
+function validateProject(project) {
+  if (!object(project) || typeof project.id !== 'string' || !project.id || project.id.length > 256
+    || typeof project.title !== 'string' || typeof project.updatedAt !== 'string'
+    || !Number.isFinite(Date.parse(project.updatedAt)) || !validateBlocks(project.blocks)
+    || !Array.isArray(project.comments) || !Array.isArray(project.characters) || !Array.isArray(project.versions)
+    || !project.characters.every(character => object(character) && typeof character.id === 'string'
+      && typeof character.name === 'string' && typeof character.description === 'string')
+    || !project.comments.every(comment => object(comment) && typeof comment.id === 'string'
+      && typeof comment.blockId === 'string' && typeof comment.text === 'string')
+    || !project.versions.every(version => object(version) && typeof version.id === 'string'
+      && typeof version.name === 'string' && typeof version.createdAt === 'string' && validateBlocks(version.blocks))) {
+    throw problem(400, 'Некорректный проект KinoKIT.');
+  }
+  // Keep every project field, including optional production and planning data.
+  return project;
+}
+
+async function readRoom(roomId) {
+  try { return JSON.parse(await readFile(join(directory, `${roomId}.json`), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') throw problem(404, 'Совместный проект не найден.'); throw error; }
+}
+
+async function saveJson(file, value) {
+  const temporary = `${file}.${id()}.tmp`;
+  let handle;
+  try {
+    handle = await open(temporary, 'wx', 0o600);
+    await handle.writeFile(JSON.stringify(value));
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await rename(temporary, file);
+    // Flush the rename on Linux, where the production volume is hosted.
+    if (process.platform === 'linux') {
+      const folder = await open(directory, 'r');
+      try { await folder.sync(); } finally { await folder.close(); }
+    }
+  } finally {
+    if (handle) await handle.close();
+    await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+}
+const saveRoom = room => saveJson(join(directory, `${room.roomId}.json`), room);
+
+async function serial(roomId, action) {
+  const previous = queues.get(roomId) || Promise.resolve();
+  const pending = previous.catch(() => {}).then(action);
+  queues.set(roomId, pending);
+  try { return await pending; }
+  finally { if (queues.get(roomId) === pending) queues.delete(roomId); }
+}
+
+async function permission(req, room) {
+  if (!req.headers.authorization) {
+    const account = await auth.account(req);
+    if (account && account.id === room.ownerAccountId) return 'owner';
+    const member = account && (room.members || []).find(item => item.accountId === account.id);
+    if (member) return member.permission;
+    throw problem(401, 'Для доступа нужна действующая ссылка или разрешённая учётная запись.');
+  }
+  const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
+  if (!match) throw problem(401, 'Для доступа нужна действующая ссылка.');
+  const candidate = Buffer.from(hash(match[1]), 'hex');
+  const matches = stored => timingSafeEqual(candidate, Buffer.from(stored, 'hex'));
+  if (matches(room.ownerHash)) return 'owner';
+  const link = room.links.find(item => matches(item.tokenHash));
+  if (!link) throw problem(401, 'Ссылка недействительна или отозвана.');
+  return link.permission;
+}
+
+const snapshot = (room, access) => ({ roomId: room.roomId, revision: room.revision, project: room.project, permission: access });
+const publicLink = ({ linkId, permission: access, createdAt }) => ({ linkId, permission: access, createdAt });
+
+function body(req) {
+  return new Promise((resolveBody, reject) => {
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+      req.resume(); reject(problem(415, 'Ожидается JSON.')); return;
+    }
+    let size = 0;
+    let chunks = [];
+    let rejected = false;
+    req.on('data', chunk => {
+      if (rejected) return;
+      size += chunk.length;
+      if (size > maxBody) {
+        rejected = true; chunks = []; reject(problem(413, 'Проект превышает ограничение 16 МБ.')); return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (rejected) return;
+      try { resolveBody(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(problem(400, 'Некорректный JSON.')); }
+    });
+    req.on('error', () => reject(problem(400, 'Передача запроса прервана.')));
+    req.on('aborted', () => reject(problem(400, 'Передача запроса прервана.')));
+  });
+}
+
+function send(res, status, value) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  res.end(value === undefined ? undefined : JSON.stringify(value));
+}
+
+await mkdir(directory, { recursive: true, mode: 0o700 });
+const auth = await createAuth(directory, saveJson);
+const server = createServer(async (req, res) => {
+  try {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.headers.origin) {
+      const protocol = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
+      const host = req.headers['x-forwarded-host'] || req.headers.host;
+      let expected;
+      try { expected = new URL(`${protocol}://${host}`).origin; } catch { throw problem(403, 'Недопустимый источник запроса.'); }
+      if (req.headers.origin !== expected) throw problem(403, 'Недопустимый источник запроса.');
+    }
+    const path = new URL(req.url, 'http://localhost').pathname;
+    const authRoute = /^\/api\/auth\/(register|login|me|logout|invitations(?:\/[a-f0-9]{32})?)$/.exec(path);
+    if (authRoute) {
+      const input = req.method === 'POST' && authRoute[1] !== 'logout' ? await body(req) : undefined;
+      const result = await auth.handle(authRoute[1], req, res, input);
+      send(res, result.status, result.body);
+      return;
+    }
+    if (path === '/api/rooms' && req.method === 'POST') {
+      const data = await body(req);
+      const project = validateProject(data?.project);
+      const ownerToken = token();
+      const account = await auth.account(req);
+      const room = { version: 1, roomId: id(), ownerHash: hash(ownerToken), ownerAccountId: account?.id || null, revision: 1, project, links: [], members: [] };
+      await saveRoom(room);
+      send(res, 201, { ...snapshot(room, 'owner'), ownerToken });
+      return;
+    }
+    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members)(?:\/([a-f0-9]{32}))?)?$/.exec(path);
+    if (!route) throw problem(404, 'Адрес не найден.');
+    const [, roomId, collection, linkId] = route;
+    // Read mutation bodies before holding the room queue, so slow uploads do not block other clients.
+    const data = ['POST', 'PUT'].includes(req.method) ? await body(req) : undefined;
+    await serial(roomId, async () => {
+      const room = await readRoom(roomId);
+      const access = await permission(req, room);
+      if (!collection && req.method === 'GET') { send(res, 200, snapshot(room, access)); return; }
+      if (!collection && req.method === 'PUT') {
+        if (access === 'view') throw problem(403, 'Эта ссылка позволяет только просмотр.');
+        if (!Number.isSafeInteger(data?.revision) || data.revision < 1) throw problem(400, 'Некорректная версия проекта.');
+        if (data.revision !== room.revision) { send(res, 409, { ...snapshot(room, access), error: 'Проект уже изменён другим участником.' }); return; }
+        const project = validateProject(data.project);
+        if (project.id !== room.project.id) throw problem(400, 'Нельзя заменить идентификатор совместного проекта.');
+        room.project = project;
+        room.revision += 1;
+        await saveRoom(room);
+        send(res, 200, snapshot(room, access));
+        return;
+      }
+      if (collection === 'members') {
+        if (access !== 'owner') throw problem(403, 'Управлять участниками может только владелец.');
+        room.members ||= [];
+        if (!linkId && req.method === 'GET') { send(res, 200, { members: room.members }); return; }
+        if (!linkId && req.method === 'POST') {
+          if (!['view', 'edit'].includes(data?.permission)) throw problem(400, 'Выберите просмотр или редактирование.');
+          const account = await auth.find(data.email);
+          if (!account) throw problem(404, 'Пользователь ещё не создал учётную запись.');
+          if (account.id === room.ownerAccountId) throw problem(400, 'Владелец уже имеет полный доступ.');
+          const member = { accountId: account.id, email: account.email, name: account.name, permission: data.permission };
+          if (!room.members.some(item => item.accountId === account.id) && room.members.length >= 256) throw problem(400, 'Достигнут лимит участников.');
+          room.members = [...room.members.filter(item => item.accountId !== account.id), member];
+          await saveRoom(room);
+          send(res, 201, member);
+          return;
+        }
+        if (linkId && req.method === 'DELETE') {
+          if (!room.members.some(item => item.accountId === linkId)) throw problem(404, 'Участник не найден.');
+          room.members = room.members.filter(item => item.accountId !== linkId);
+          await saveRoom(room);
+          send(res, 204);
+          return;
+        }
+      }
+      if (collection === 'links') {
+        if (access !== 'owner') throw problem(403, 'Управлять ссылками может только владелец.');
+        if (!linkId && req.method === 'GET') { send(res, 200, { links: room.links.map(publicLink) }); return; }
+        if (!linkId && req.method === 'POST') {
+          if (!['view', 'edit'].includes(data?.permission)) throw problem(400, 'Выберите просмотр или редактирование.');
+          if (room.links.length >= 256) throw problem(400, 'Слишком много ссылок. Отзовите неиспользуемые.');
+          const capability = token();
+          const link = { linkId: id(), permission: data.permission, createdAt: new Date().toISOString(), tokenHash: hash(capability) };
+          room.links.push(link);
+          await saveRoom(room);
+          send(res, 201, { ...publicLink(link), token: capability });
+          return;
+        }
+        if (linkId && req.method === 'DELETE') {
+          if (!room.links.some(link => link.linkId === linkId)) throw problem(404, 'Ссылка не найдена.');
+          room.links = room.links.filter(link => link.linkId !== linkId);
+          await saveRoom(room);
+          send(res, 204);
+          return;
+        }
+      }
+      throw problem(405, 'Метод не поддерживается.');
+    });
+  } catch (error) {
+    if (!res.destroyed && !res.headersSent) send(res, error.status || 500, { error: error.status ? error.message : 'Не удалось сохранить или загрузить совместный проект.' });
+    // Do not log payloads, URLs, credentials or filesystem error details.
+    if (!error.status) console.error('Ошибка хранилища совместных проектов.');
+  }
+});
+server.requestTimeout = 60000;
+server.headersTimeout = 15000;
+server.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`KinoKIT: сервис совместной работы запущен на порту ${port}.`));

@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react';
+import './theme.css';
+import './landing.css';
+
+export interface LandingPageProps { onOpen: () => void }
+
+function Whale({ className = '' }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 120 80" fill="none" aria-hidden="true">
+    <path d="M19 42c4-15 21-25 40-22 15 2 22 12 27 23 12 3 19-1 24-10 3 15-4 25-18 27C77 78 32 78 18 58c-4-6-3-12 1-16Z" fill="currentColor"/>
+    <path d="M85 43c6-9 15-12 25-10-6 6-14 10-25 10Z" fill="currentColor"/>
+    <path d="M57 55c-1 12 7 16 18 10-7-1-11-5-12-10" fill="var(--landing-background)"/>
+    <circle cx="30" cy="43" r="2.8" fill="var(--landing-background)"/>
+    <path d="M32 54c7 5 15 7 25 5" stroke="var(--landing-background)" strokeWidth="2.5" strokeLinecap="round"/>
+    <path d="M43 13c-1-6-4-9-9-10M47 12c2-7 6-10 11-10" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>
+  </svg>;
+}
+
+function Arrow({ diagonal = false }: { diagonal?: boolean }) {
+  return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d={diagonal?'M6 18 18 6M6 6h12v12':'M4 12h15m-6-6 6 6-6 6'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+
+function Preview({ src, alt, label, onOpen, hero = false }: { src: string; alt: string; label: string; onOpen: () => void; hero?: boolean }) {
+  const [unavailable, setUnavailable] = useState(false);
+  return <figure className={`landing-preview${hero?' landing-preview-hero':''}`}>
+    <div className="landing-preview-chrome"><span className="landing-preview-dots" aria-hidden="true"><i/><i/><i/></span><span>KinoKIT / {label}</span><span className="landing-preview-tag">Рабочее пространство</span></div>
+    {unavailable?<div className="landing-preview-unavailable"><Whale/><strong>{label}</strong><p>Посмотрите инструменты внутри рабочего пространства.</p><button onClick={onOpen}>Открыть KinoKIT <Arrow/></button></div>:<img src={src} alt={alt} loading={hero?'eager':'lazy'} onError={()=>setUnavailable(true)}/>}
+    <figcaption>{label}</figcaption>
+  </figure>;
+}
+
+const features = [
+  { number: '01', title: 'Сценарий', text: 'Пишите в непрерывном редакторе, переходите между сценами и оставляйте комментарии к фрагментам текста.', detail: 'Текст → сцены' },
+  { number: '02', title: 'Режиссёрский сценарий', text: 'Разложите действие на кадры. Опишите план, камеру, звук и хронометраж, добавьте изображения раскадровки.', detail: 'Сцены → кадры' },
+  { number: '03', title: 'Календарный план', text: 'Распределяйте сцены и кадры по съёмочным дням. Назначайте актёров, группу, оборудование и локации.', detail: 'Кадры → смены' },
+  { number: '04', title: 'Вызывные листы', text: 'Соберите состав смены, контакты и время вызова. Подготовьте лист для выбранного съёмочного дня.', detail: 'Смена → команда' },
+  { number: '05', title: 'Смета и расходы', text: 'Сведите ставки ресурсов и дополнительные статьи. Вносите фактические расходы и сравнивайте их с планом.', detail: 'План → факт' },
+  { number: '06', title: 'Заметки и задачи', text: 'Сохраняйте идеи и ведите задачи на доске. Связывайте их со сценами и сменами, чтобы возвращаться к контексту.', detail: 'Идеи → действия' },
+];
+
+export default function LandingPage({ onOpen }: LandingPageProps) {
+  const [theme, setTheme] = useState<'dark'|'light'>(()=>{
+    try { return localStorage.getItem('kinokit.theme')==='light'?'light':'dark'; } catch { return 'dark'; }
+  });
+  useEffect(()=>{
+    document.documentElement.dataset.theme=theme;
+    try { localStorage.setItem('kinokit.theme',theme); } catch { /* The theme still works without local storage. */ }
+  },[theme]);
+  return <div className="landing-page">
+    <a className="landing-skip" href="#landing-content">Перейти к содержимому</a>
+    <header className="landing-header landing-container">
+      <a className="landing-brand" href="#" aria-label="KinoKIT — начало"><Whale/><span>Kino<span>KIT</span></span></a>
+      <nav aria-label="Навигация по странице"><a href="#landing-tools">Инструменты</a><a href="#landing-workflow">Процесс</a><a href="#landing-team">Совместная работа</a></nav>
+      <div className="landing-header-actions"><button className="landing-theme" onClick={()=>setTheme(theme==='dark'?'light':'dark')} aria-label={theme==='dark'?'Включить светлую тему':'Включить тёмную тему'} title={theme==='dark'?'Светлая тема':'Тёмная тема'}>{theme==='dark'?'☼':'◐'}</button><button className="landing-open" onClick={onOpen}>Открыть <Arrow diagonal/></button></div>
+    </header>
+    <main id="landing-content">
+      <section className="landing-hero landing-container">
+        <div className="landing-hero-copy"><div className="landing-eyebrow"><span/>Рабочее пространство для кино</div>
+          <h1>От первой реплики<br/><span>до последней смены</span></h1>
+          <p className="landing-lead">Сценарий, кадры, съёмочный план и расходы — в одном проекте. Чтобы история оставалась в центре, а подготовка складывалась в понятный процесс.</p>
+          <button className="landing-primary" onClick={onOpen}>Открыть рабочее пространство <Arrow/></button>
+          <p className="landing-access-note">Работайте с локальным проектом. Регистрация аккаунта — по приглашению.</p>
+        </div>
+        <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><Preview src="/landing/editor.png" alt="Редактор сценария KinoKIT: навигация по сценам, сценарный лист и панель инструментов" label="Редактор сценария" onOpen={onOpen} hero/><div className="landing-visual-caption"><span>Один проект. Весь путь истории.</span><Whale/></div></div>
+      </section>
+      <div className="landing-route landing-container" aria-label="Этапы работы"><span>ИСТОРИЯ</span><span>Сценарий</span><Arrow/><span>Кадры</span><Arrow/><span>Смены</span><Arrow/><span>Расходы</span><span className="landing-route-end">ПРОИЗВОДСТВО</span></div>
+      <section id="landing-tools" className="landing-section landing-container">
+        <div className="landing-section-heading"><div><p className="landing-eyebrow">ИНСТРУМЕНТЫ</p><h2>Всё начинается<br/>с хорошей истории.</h2></div><p>Переходите от текста к подготовке съёмок, сохраняя связь со сценами и кадрами.</p></div>
+        <div className="landing-features">{features.map(feature=><article key={feature.number} className="landing-feature"><span className="landing-feature-number">{feature.number}</span><h3>{feature.title}</h3><p>{feature.text}</p><span className="landing-feature-detail">{feature.detail}<Arrow diagonal/></span></article>)}</div>
+      </section>
+      <section id="landing-workflow" className="landing-section landing-workflow landing-container">
+        <div className="landing-section-heading"><div><p className="landing-eyebrow">ОТ ТЕКСТА К ПЛОЩАДКЕ</p><h2>Держите план<br/>перед глазами.</h2></div><p>КПП помогает распределять работу по сменам. Смета собирает плановые расходы, а фактические записи показывают, что уже внесено.</p></div>
+        <div className="landing-showcases"><div><Preview src="/landing/schedule.png" alt="Календарно-постановочный план KinoKIT с назначенными сценами и съёмочными днями" label="КПП и съёмочные дни" onOpen={onOpen}/><h3>У каждой сцены — своё место в плане</h3><p>Целые сцены и отдельные кадры, состав смены, ресурсы и вызывные листы.</p></div><div><Preview src="/landing/budget.png" alt="Смета и фактические расходы KinoKIT с итогами и статьями расходов" label="Смета и факт" onOpen={onOpen}/><h3>План и расходы в одном контексте</h3><p>Ставки участников и ресурсов, дополнительные статьи, внесённые расходы и статус оплаты.</p></div></div>
+      </section>
+      <section id="landing-team" className="landing-team landing-container">
+        <div className="landing-team-mark" aria-hidden="true"><Whale/></div><div className="landing-team-copy"><p className="landing-eyebrow">РАБОТА НАД ОБЩИМ ПРОЕКТОМ</p><h2>Одна история.<br/>Несколько взглядов.</h2><p>Обсуждайте фрагменты сценария в комментариях, отмечайте задачи и передавайте проект коллегам.</p><p className="landing-collaboration-note">Совместная работа пока использует сохранение версий проекта с проверкой конфликтов. Одновременные изменения требуют явного выбора версии; посимвольного слияния в реальном времени пока нет.</p></div>
+      </section>
+      <section className="landing-cta landing-container"><div><p className="landing-eyebrow">ВАША СЛЕДУЮЩАЯ ИСТОРИЯ</p><h2>Начните с первой реплики.</h2><p>Откройте проект и продолжите работу там, где вам удобно.</p></div><button className="landing-primary" onClick={onOpen}>Открыть KinoKIT <Arrow/></button></section>
+    </main>
+    <footer className="landing-footer landing-container"><a className="landing-brand" href="#" aria-label="KinoKIT — начало"><Whale/><span>Kino<span>KIT</span></span></a><span>От истории к съёмке.</span><a href="#landing-tools">Инструменты ↑</a></footer>
+  </div>;
+}

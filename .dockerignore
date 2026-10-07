@@ -11,3 +11,5 @@
 !public/**
 !deploy/
 !deploy/Caddyfile
+!server/
+!server/**

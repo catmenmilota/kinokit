@@ -1,4 +1,5 @@
 node_modules/
+.kinokit-server-data/
 dist/
 builds/
 coverage/

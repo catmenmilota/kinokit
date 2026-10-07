@@ -22,9 +22,9 @@ git rev-parse --verify '@{upstream}' >/dev/null 2>&1 || fail 'У текущей 
 # Пользовательский compose-файл можно хранить вне репозитория.
 compose_file="${KINOKIT_COMPOSE_FILE:-$repo_root/compose.yaml}"
 compose=(docker compose -f "$compose_file")
-service=kinokit
+services=(collaboration kinokit)
 "${compose[@]}" config --quiet
-old_container_output="$("${compose[@]}" ps --all --quiet "$service")"
+old_container_output="$("${compose[@]}" ps --all --quiet "${services[@]}")"
 declare -A old_containers=() old_images=() new_containers=() new_images=()
 while IFS= read -r container; do
   [[ -n "$container" ]] || continue
@@ -33,7 +33,7 @@ while IFS= read -r container; do
   old_images["$image"]=1
 done <<< "$old_container_output"
 # Существующий образ учитывается и при уже удалённом контейнере.
-old_image_names="$("${compose[@]}" config --images "$service")"
+old_image_names="$("${compose[@]}" config --images "${services[@]}")"
 while IFS= read -r name; do
   [[ -n "$name" ]] || continue
   if image="$(docker image inspect --format '{{.Id}}' "$name" 2>/dev/null)"; then
@@ -51,10 +51,10 @@ case "${KINOKIT_NO_CACHE:-0}" in
   1) build_options+=(--no-cache) ;;
   *) fail 'KINOKIT_NO_CACHE должен быть 0 или 1.' ;;
 esac
-"${compose[@]}" build "${build_options[@]}" "$service"
+"${compose[@]}" build "${build_options[@]}" "${services[@]}"
 printf 'Пересоздание контейнера…\n'
-"${compose[@]}" up --detach --no-build --no-deps --force-recreate "$service"
-new_container_output="$("${compose[@]}" ps --all --quiet "$service")"
+"${compose[@]}" up --detach --no-build --no-deps --force-recreate "${services[@]}"
+new_container_output="$("${compose[@]}" ps --all --quiet "${services[@]}")"
 [[ -n "$new_container_output" ]] || fail 'Compose не создал контейнер KinoKIT.'
 while IFS= read -r container; do
   [[ -n "$container" ]] || continue
@@ -84,4 +84,4 @@ for image in "${!old_images[@]}"; do
 done
 printf 'Обновлено до %s. Контейнер запущен.\n' "$(git rev-parse --short HEAD)"
 printf 'Коммит образа: %s. Сверьте его с /version.json по адресу приложения.\n' "$revision"
-"${compose[@]}" ps "$service"
+"${compose[@]}" ps "${services[@]}"

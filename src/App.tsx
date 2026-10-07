@@ -10,6 +10,9 @@ import StatisticsPanel from './StatisticsPanel';
 import BudgetPanel from './BudgetPanel';
 import PlanningPanel from './PlanningPanel';
 import ProjectsPanel from './ProjectsPanel';
+import SharingPanel from './SharingPanel';
+import AccountPanel from './AccountPanel';
+import { useSharing, type InitialShared } from './useSharing';
 
 import { getDirectorStatistics } from './director';
 import { reconcileCommentAnchors } from './review';
@@ -19,10 +22,12 @@ import './screenplay.css';
 import './theme.css';
 import './ui.css';
 
-type Tab = 'home'|'projects'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|DevelopmentMode;
+type Tab = 'home'|'projects'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|'sharing'|'account'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
   {key:'home',label:'Начало',icon:'⌂',group:'ПРОЕКТ'},
   {key:'projects',label:'Проекты',icon:'▦',group:'ПРОЕКТ'},
+  {key:'sharing',label:'Совместная работа',icon:'↗',group:'ПРОЕКТ'},
+  {key:'account',label:'Аккаунт',icon:'♙',group:'ПРОЕКТ'},
   {key:'notes',label:'Заметки',icon:'✎',group:'ПРОЕКТ'},
   {key:'tasks',label:'Задачи',icon:'☷',group:'ПРОЕКТ'},
   {key:'development',label:'Разработка',icon:'◇',group:'ИСТОРИЯ'},
@@ -50,10 +55,10 @@ function CharacterCard({project,character,index,onChange}:{project:Project;chara
   return <section className="character-card"><div className="character-avatar">{index+1}</div><input aria-label="Имя персонажа" value={name} onChange={e=>setName(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/><textarea aria-label={`Описание ${character.name}`} placeholder="Характер, мотивация, отношения…" value={character.description} onChange={e=>onChange({...project,characters:project.characters.map(c=>c.id===character.id?{...c,description:e.target.value}:c)})}/><div className="card-bottom"><span>{character.autoCreated?'Из сценария':'Карточка персонажа'}</span><button onClick={()=>onChange({...project,characters:project.characters.filter(c=>c.id!==character.id)})} title="Персонаж с репликами снова появится из сценария">Удалить</button></div></section>;
 }
 
-export default function App(){
+export default function App({initialShared}:{initialShared?:InitialShared}){
   const [theme,setTheme]=useState<'dark'|'light'>(()=>{try{return localStorage.getItem('kinokit.theme')==='light'?'light':'dark';}catch{return 'dark';}});
   useEffect(()=>{document.documentElement.dataset.theme=theme;try{localStorage.setItem('kinokit.theme',theme);}catch{/* Theme can still be switched when storage is unavailable. */}},[theme]);
-  const [initial]=useState(()=>{try{return {project:synchronizeCharacters(loadProject()??sample()),error:''};}catch(error){return {project:sample(),error:String(error)};}});
+  const [initial]=useState(()=>{try{return {project:synchronizeCharacters(initialShared?.snapshot.project??loadProject()??sample()),error:''};}catch(error){return {project:sample(),error:String(error)};}});
   const [project,setProject]=useState(initial.project);const [tab,setTab]=useState<Tab>('script');
   const [active,setActive]=useState(project.blocks[0].id);const [zen,setZen]=useState(false);
   const [productionDay,setProductionDay]=useState('');
@@ -63,29 +68,32 @@ export default function App(){
   const file=useRef<HTMLInputElement>(null);const latest=useRef(project);latest.current=project;
   const scenes=getScenes(project.blocks);const stats=getStatistics(project);
   const directorStats=getDirectorStatistics(project);
+  const sharing=useSharing(project,next=>{latest.current=next;setProject(next);},initialShared);
 
   const title=navigation.find(item=>item.key===tab)?.label??'KinoKIT';
-  const update=(next:Project)=>{const current=latest.current;const comments=next.comments===current.comments?reconcileCommentAnchors(next.comments,current.blocks,next.blocks):next.comments;setProject(synchronizeCharacters({...next,comments,updatedAt:new Date().toISOString()}));};
-  useEffect(()=>{setStatus('Сохранение…');const timeout=setTimeout(()=>{try{saveProject(project);setStatus('Все изменения сохранены');}catch(error){setStatus('Ошибка сохранения');setMessage(String(error));}},400);return()=>clearTimeout(timeout);},[project]);
-  useEffect(()=>{const flush=()=>{try{saveProject(latest.current);}catch{/* Visible autosave status reports errors. */}};window.addEventListener('pagehide',flush);return()=>window.removeEventListener('pagehide',flush);},[]);
+  const update=(next:Project)=>{const current=latest.current;if(sharing.session?.snapshot.permission==='view'){setMessage('Доступ изменён на просмотр. Для правок сохраните локальную копию в меню «Совместная работа».');setProject({...current});return;}const comments=next.comments===current.comments?reconcileCommentAnchors(next.comments,current.blocks,next.blocks):next.comments;const result=synchronizeCharacters({...next,comments,updatedAt:new Date().toISOString()});latest.current=result;setProject(result);sharing.edit(result);};
+  useEffect(()=>{setStatus('Сохранение…');const timeout=setTimeout(()=>{try{saveProject(initialShared?{...project,id:`shared-draft-${initialShared.access.roomId}`,title:`${project.title} — копия общего проекта`}:project);setStatus('Все изменения сохранены локально');}catch(error){setStatus('Ошибка сохранения');setMessage(String(error));}},400);return()=>clearTimeout(timeout);},[project,initialShared]);
+  useEffect(()=>{const flush=()=>{try{saveProject(initialShared?{...latest.current,id:`shared-draft-${initialShared.access.roomId}`,title:`${latest.current.title} — копия общего проекта`}:latest.current);}catch{/* Visible autosave status reports errors. */}};window.addEventListener('pagehide',flush);return()=>window.removeEventListener('pagehide',flush);},[initialShared]);
+  useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(sharing.session?.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[sharing.session]);
   useEffect(()=>{if(!project.blocks.some(block=>block.id===active))setActive(project.blocks[0]?.id??'');},[project.blocks,active]);
   useEffect(()=>{const handler=(event:KeyboardEvent)=>{if(event.key==='F5'){event.preventDefault();setZen(value=>!value);}if(event.key==='Escape'){setZen(false);setExportOpen(false);}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
   const navigate=(next:Tab)=>{setZen(false);setTab(next);};
   const exportFile=async(kind:'project'|'docx'|'pdf')=>{setExportOpen(false);try{if(kind==='project')downloadProject(project);else if(kind==='docx')await exportDocx(project);else{setTab('script');setTimeout(()=>window.print(),150);}}catch(error){setMessage(String(error));}};
-  const openStoredProject=(next:Project,destination:Tab='script')=>{try{saveProject(latest.current);saveProject(next);setProject(synchronizeCharacters(next));setActive(next.blocks[0].id);setProductionDay('');navigate(destination);}catch(error){setMessage(String(error));}};
+  const openStoredProject=(next:Project,destination:Tab='script')=>{try{if(sharing.session?.pending)throw new Error('Сначала сохраните или разрешите конфликт общего проекта в меню «Совместная работа».');if(!initialShared)saveProject(latest.current);saveProject(next);sharing.detach();setProject(synchronizeCharacters(next));setActive(next.blocks[0].id);setProductionDay('');navigate(destination);}catch(error){setMessage(String(error));}};
   const newProject=()=>openStoredProject(createProject(),'development');
   const openImportedProject=(imported:Project)=>{
-    saveProject(latest.current);
+    if(sharing.session?.pending)throw new Error('Сначала сохраните или разрешите конфликт общего проекта.');
+    if(!initialShared)saveProject(latest.current);
     const duplicate=listProjects().some(item=>item.id===imported.id);
     const next=duplicate?{...imported,id:crypto.randomUUID(),title:`${imported.title} (копия)`}:imported;
-    saveProject(next);setProject(synchronizeCharacters(next));setActive(next.blocks[0].id);setProductionDay('');navigate('script');
+    saveProject(next);sharing.detach();setProject(synchronizeCharacters(next));setActive(next.blocks[0].id);setProductionDay('');navigate('script');
     setMessage(`Открыт «${next.title}». Остальные проекты сохранены в меню «Проекты».`);
   };
   const makeVersion=()=>{const name=versionName.trim()||`Версия ${project.versions.length+1}`;update({...project,versions:[{id:crypto.randomUUID(),name,createdAt:new Date().toISOString(),blocks:structuredClone(project.blocks)},...project.versions]});setVersionName('');};
   return <div className={`app ${zen?'zen':''}`}>
     <header className="topbar"><div className="brand"><span className="brand-mark"><svg viewBox="0 0 56 44" role="img" aria-label="Кит"><path d="M44 18c4-1 7-4 8-9-5 0-9 2-11 6-7-6-22-5-29 1C6 21 7 30 14 33c10 6 28 3 32-8 2 2 5 3 9 2-2-5-5-8-11-9Z" fill="currentColor"/><path d="M18 16c-4-4-3-8 0-11 1 4 3 6 6 8M22 12c2-4 5-6 9-5-1 4-4 6-7 7" fill="currentColor"/><circle cx="16" cy="22" r="1.5"/><path d="M10 27c5 3 10 4 16 2" fill="none" strokeWidth="1.5"/></svg></span><b>Kino<span>KIT</span></b></div><div className="project-name"><span className="file-icon">▤</span><input aria-label="Название проекта" value={project.title} onChange={e=>update({...project,title:e.target.value})}/></div><div className="top-actions"><button className="outline-button theme-switch" aria-label={theme==='dark'?'Включить светлую тему':'Включить тёмную тему'} title={theme==='dark'?'Светлая тема':'Тёмная тема'} onClick={()=>setTheme(value=>value==='dark'?'light':'dark')}>{theme==='dark'?'☀':'☾'}</button><button className="outline-button" onClick={()=>file.current?.click()}>Открыть</button><div className="export-container"><button className="gold-button" onClick={()=>setExportOpen(value=>!value)}>Экспорт ⌄</button>{exportOpen&&<div className="dropdown"><button onClick={()=>exportFile('project')}>Проект .kinokit</button><button onClick={()=>exportFile('docx')}>Сценарий Word .docx</button><button onClick={()=>exportFile('pdf')}>Сценарий PDF / печать</button></div>}</div></div></header>
     <div className="workspace"><aside className="sidebar"><nav>{navigation.map((item,index)=><div key={item.key}>{(index===0||navigation[index-1].group!==item.group)&&<div className="nav-group-label">{item.group}</div>}<button className={tab===item.key?'current':''} onClick={()=>navigate(item.key)}><span>{item.icon}</span>{item.label}{item.key==='script'&&<small>{scenes.length}</small>}</button></div>)}</nav><div className="sidebar-separator"/>{tab==='script'&&<><div className="scene-heading">СЦЕНЫ <span>{scenes.length}</span></div><div className="scene-list">{scenes.map(scene=><button className={`scene ${active===scene.id?'selected':''}`} key={scene.id} onClick={()=>{setActive(scene.id);setTab('script');}}><span className="scene-number">{String(scene.number).padStart(2,'0')}</span><span><b>{scene.title}</b></span></button>)}</div><button className="add-scene" onClick={()=>{const block=createBlock('scene');update({...project,blocks:[...project.blocks,block]});setActive(block.id);}}>＋ Новая сцена</button></>}<div className="sidebar-footer"><span className="avatar">К</span><div><b>Локальный проект</b><small>Сохраняется в браузере</small></div></div></aside>
-      <main className="main"><div className="editor-heading"><div><span className="eyebrow">ПРОЕКТ / {title.toLocaleUpperCase()}</span><h1>{tab==='script'?'Редактор сценария':title}<span className="heading-dot"/></h1></div><div className="save-indicator"><span className={status.startsWith('Все')?'saved-dot':'pending-dot'}/>{status}</div></div>
+      <main className="main"><div className="editor-heading"><div><span className="eyebrow">ПРОЕКТ / {title.toLocaleUpperCase()}</span><h1>{tab==='script'?'Редактор сценария':title}<span className="heading-dot"/></h1></div><div className="save-indicator"><span className={(sharing.session?sharing.status:status).startsWith('Все')?'saved-dot':'pending-dot'}/>{sharing.session?sharing.status:status}{sharing.session?.conflict&&<button className="outline-button" onClick={()=>navigate('sharing')}>Разрешить конфликт</button>}</div></div>
         {tab==='script'?<ScreenplayEditor key={project.id} project={project} onChange={update} active={active} onActive={setActive} zen={zen} onZen={()=>setZen(value=>!value)}/>
         :tab==='schedule'||tab==='calls'?<ProductionPanel key={project.id} project={project} onChange={update} mode={tab} initialDayId={productionDay}/>
         :tab==='director'?<DirectorPanel key={project.id} project={project} onChange={update} onSchedule={()=>navigate('schedule')}/>
@@ -93,6 +101,8 @@ export default function App(){
         :tab==='budget'?<BudgetPanel key={project.id} project={project} onChange={update}/>
         :tab==='notes'||tab==='tasks'?<PlanningPanel key={`${project.id}-${tab}`} project={project} onChange={update} mode={tab} onScene={id=>{setActive(id);navigate('script');}} onDay={id=>{setProductionDay(id);navigate('calls');}}/>
         :tab==='projects'?<ProjectsPanel project={project} onOpen={openStoredProject} onCreate={newProject} onImport={()=>file.current?.click()} onExport={item=>{try{downloadProject(item);}catch(error){setMessage(String(error));}}}/>
+        :tab==='sharing'?<SharingPanel key={project.id} project={project} sharing={sharing}/>
+        :tab==='account'?<div className="sharing-panel"><section className="sharing-card"><AccountPanel/></section></div>
         
         :['development','cards','locations','documents','settings','tools'].includes(tab)?<DevelopmentPanel key={project.id} project={project} onChange={update} mode={tab as DevelopmentMode}/>
         :<div className="dashboard-content">
