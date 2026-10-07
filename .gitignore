@@ -1,0 +1,21 @@
+node_modules/
+dist/
+builds/
+coverage/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+# Личные сценарии и исходные документы заказчика остаются локальными.
+*.kitsp
+*.kinokit
+*.doc
+*.docx
+*.odt
+*.pdf
+!docs/fixtures/**
