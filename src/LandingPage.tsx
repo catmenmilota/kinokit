@@ -38,6 +38,8 @@ const features = [
 ];
 
 export default function LandingPage({ onOpen }: LandingPageProps) {
+  const [preview,setPreview]=useState<'editor'|'schedule'|'budget'>('editor');
+  const previews={editor:{label:'Сценарий',alt:'Редактор сценария KinoKIT'},schedule:{label:'Съёмочный план',alt:'КПП KinoKIT'},budget:{label:'Смета',alt:'Смета и фактические расходы KinoKIT'}};
   const [theme, setTheme] = useState<'dark'|'light'>(()=>{
     try { return localStorage.getItem('kinokit.theme')==='light'?'light':'dark'; } catch { return 'dark'; }
   });
@@ -55,17 +57,17 @@ export default function LandingPage({ onOpen }: LandingPageProps) {
     <main id="landing-content">
       <section className="landing-hero landing-container">
         <div className="landing-hero-copy"><div className="landing-eyebrow"><span/>Рабочее пространство для кино</div>
-          <h1>От первой реплики<br/><span>до последней смены</span></h1>
-          <p className="landing-lead">Сценарий, кадры, съёмочный план и расходы — в одном проекте. Чтобы история оставалась в центре, а подготовка складывалась в понятный процесс.</p>
-          <button className="landing-primary" onClick={onOpen}>Открыть рабочее пространство <Arrow/></button>
+          <h1>История,<br/>которая станет<br/><span>кино.</span></h1>
+          <p className="landing-lead">От первой реплики до последней смены. Пишите сценарий, собирайте кадры и планируйте съёмки в одном пространстве.</p>
+          <button className="landing-primary" onClick={onOpen}>Открыть KinoKIT <Arrow/></button>
           <p className="landing-access-note">Работайте с локальным проектом. Регистрация аккаунта — по приглашению.</p>
         </div>
-        <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><Preview src="/landing/editor.png" alt="Редактор сценария KinoKIT: навигация по сценам, сценарный лист и панель инструментов" label="Редактор сценария" onOpen={onOpen} hero/><div className="landing-visual-caption"><span>Один проект. Весь путь истории.</span><Whale/></div></div>
+        <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><div className="landing-preview-switch" role="group" aria-label="Превью инструментов">{(['editor','schedule','budget'] as const).map(key=><button key={key} aria-pressed={preview===key} onClick={()=>setPreview(key)}>{previews[key].label}</button>)}</div><Preview key={preview} src={`/landing/${preview}.png`} alt={previews[preview].alt} label={previews[preview].label} onOpen={onOpen} hero/><div className="landing-visual-caption"><span><i/> Реальный интерфейс. Ваша следующая история.</span><Whale/></div></div>
       </section>
       <div className="landing-route landing-container" aria-label="Этапы работы"><span>ИСТОРИЯ</span><span>Сценарий</span><Arrow/><span>Кадры</span><Arrow/><span>Смены</span><Arrow/><span>Расходы</span><span className="landing-route-end">ПРОИЗВОДСТВО</span></div>
       <section id="landing-tools" className="landing-section landing-container">
         <div className="landing-section-heading"><div><p className="landing-eyebrow">ИНСТРУМЕНТЫ</p><h2>Всё начинается<br/>с хорошей истории.</h2></div><p>Переходите от текста к подготовке съёмок, сохраняя связь со сценами и кадрами.</p></div>
-        <div className="landing-features">{features.map(feature=><article key={feature.number} className="landing-feature"><span className="landing-feature-number">{feature.number}</span><h3>{feature.title}</h3><p>{feature.text}</p><span className="landing-feature-detail">{feature.detail}<Arrow diagonal/></span></article>)}</div>
+        <div className="landing-features">{features.map(feature=><article key={feature.number} className={`landing-feature landing-feature-${feature.number}`}><span className="landing-feature-number">{feature.number} / ИНСТРУМЕНТ</span><h3>{feature.title}</h3><p>{feature.text}</p>{feature.number==='01'&&<div className="landing-script-fragment" aria-hidden="true"><span>НАТ. МОРСКОЙ БЕРЕГ — РАССВЕТ</span><p>У берега покачивается лодка.<br/>История начинается здесь.</p><b>АННА</b><p>Берём курс на север.</p></div>}{feature.number==='03'&&<div className="landing-day-fragment" aria-hidden="true"><span>СМЕНА 01</span><strong>06:00 <span>→</span> 16:00</strong><div><i/><span>Морской берег</span><i/><span>Маяк</span></div></div>}<span className="landing-feature-detail">{feature.detail}<Arrow diagonal/></span></article>)}</div>
       </section>
       <section id="landing-workflow" className="landing-section landing-workflow landing-container">
         <div className="landing-section-heading"><div><p className="landing-eyebrow">ОТ ТЕКСТА К ПЛОЩАДКЕ</p><h2>Держите план<br/>перед глазами.</h2></div><p>КПП помогает распределять работу по сменам. Смета собирает плановые расходы, а фактические записи показывают, что уже внесено.</p></div>

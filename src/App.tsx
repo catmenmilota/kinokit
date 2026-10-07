@@ -21,6 +21,7 @@ import './App.css';
 import './screenplay.css';
 import './theme.css';
 import './ui.css';
+import './modern-ui.css';
 
 type Tab = 'home'|'projects'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|'sharing'|'account'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[
