@@ -2,5 +2,5 @@ services:
   kinokit:
     build: .
     ports:
-      - "3000:80"
+      - "3030:80"
     restart: unless-stopped

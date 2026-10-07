@@ -42,9 +42,16 @@ while IFS= read -r name; do
 done <<< "$old_image_names"
 printf 'Синхронизация локальной копии…\n'
 git pull --ff-only
+revision="$(git rev-parse HEAD)"
 "${compose[@]}" config --quiet
 printf 'Сборка нового образа KinoKIT…\n'
-"${compose[@]}" build --pull "$service"
+build_options=(--pull --build-arg "KINOKIT_REVISION=$revision")
+case "${KINOKIT_NO_CACHE:-0}" in
+  0) ;;
+  1) build_options+=(--no-cache) ;;
+  *) fail 'KINOKIT_NO_CACHE должен быть 0 или 1.' ;;
+esac
+"${compose[@]}" build "${build_options[@]}" "$service"
 printf 'Пересоздание контейнера…\n'
 "${compose[@]}" up --detach --no-build --no-deps --force-recreate "$service"
 new_container_output="$("${compose[@]}" ps --all --quiet "$service")"
@@ -54,6 +61,8 @@ while IFS= read -r container; do
   new_containers["$container"]=1
   image="$(docker container inspect --format '{{.Image}}' "$container")"
   new_images["$image"]=1
+  image_revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")"
+  [[ "$image_revision" == "$revision" ]] || fail "Контейнер $container использует образ другого коммита: $image_revision (ожидался $revision)."
   state="$(docker container inspect --format '{{.State.Status}}' "$container")"
   [[ "$state" == running ]] || fail "Контейнер $container имеет состояние $state. Выполните docker compose logs kinokit."
 done <<< "$new_container_output"
@@ -74,4 +83,5 @@ for image in "${!old_images[@]}"; do
   fi
 done
 printf 'Обновлено до %s. Контейнер запущен.\n' "$(git rev-parse --short HEAD)"
+printf 'Коммит образа: %s. Сверьте его с /version.json по адресу приложения.\n' "$revision"
 "${compose[@]}" ps "$service"

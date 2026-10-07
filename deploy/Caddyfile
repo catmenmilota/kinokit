@@ -1,6 +1,9 @@
 :80 {
     root * /srv
     encode gzip
+    # HTML и сведения о сборке проверяются заново при обновлении страницы.
+    @entry not path /assets/*
+    header @entry Cache-Control "no-cache"
     try_files {path} /index.html
     file_server
 }
