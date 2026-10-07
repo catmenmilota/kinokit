@@ -1,0 +1,91 @@
+.mobile-menu-button,.mobile-menu-backdrop,.mobile-drawer-heading,.mobile-inspector-heading,.mobile-pane-tabs {display:none}
+@media screen and (max-width:760px) {
+  html,body,#root {min-width:0;max-width:100%}
+  .app {height:var(--mobile-viewport-height,100dvh);min-height:0;overflow:hidden}
+  .app .workspace,.app .main {min-width:0;min-height:0;overflow:hidden}
+  .app .topbar {display:grid;grid-template-columns:44px minmax(36px,1fr) auto;height:auto;min-height:104px;gap:4px 8px;padding:calc(6px + env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left));flex-shrink:0}
+  .app .mobile-menu-button {display:block;width:44px;height:44px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-panel);color:var(--text-primary);font-size:22px}
+  .app .brand {width:auto;min-width:0;gap:6px}.app .brand b {font-size:17px}
+  .app .brand-mark {width:32px;height:32px;flex-shrink:0}.app .brand-mark svg {width:30px;height:26px}
+  .app .top-actions {gap:5px;margin:0;min-width:0}
+  .app .top-actions :is(.outline-button,.gold-button) {min-height:44px;padding:8px 10px;font-size:12px;white-space:nowrap}
+  .app .project-name {display:flex;grid-column:1/-1;width:100%;min-width:0;gap:8px;padding-inline:4px}
+  .app .project-name input {width:100%;min-width:0;font-size:16px;min-height:40px;padding:6px 0}
+  .app .dropdown {max-width:calc(100vw - 20px);min-width:210px;z-index:150}
+  .app .dropdown button {min-height:44px;white-space:normal}
+  .app .mobile-menu-backdrop {display:block;position:fixed;inset:0;z-index:199;background:#0009;border:0;padding:0}
+  .app .sidebar {display:none}
+  .app[data-mobile-menu=true] .sidebar {display:flex;position:fixed;inset:0 auto auto 0;z-index:200;width:min(340px,90vw);height:var(--mobile-viewport-height,100dvh);padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);box-shadow:12px 0 40px #0006;overflow:hidden}
+  .app .mobile-drawer-heading,.mobile-inspector-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:1px solid var(--border-subtle);flex-shrink:0;color:var(--text-primary)}
+  .mobile-drawer-heading button,.mobile-inspector-heading button {width:44px;height:44px;background:var(--surface-panel);color:var(--text-primary);border:1px solid var(--border-color);border-radius:10px;font-size:18px}
+  .app .sidebar nav {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 12px}
+  .app .sidebar nav button {min-height:44px;font-size:14px}
+  .app .sidebar .scene-list {flex:0 1 30%;min-height:72px;overflow:auto;overscroll-behavior:contain}
+  .app .sidebar .scene {min-height:48px;align-items:flex-start}
+  .app .sidebar .sidebar-footer {flex-shrink:0}
+  .app .add-scene {min-height:44px;font-size:14px}
+  .app .editor-heading {min-height:66px;padding:10px 12px;gap:8px;align-items:flex-start;flex-wrap:wrap;flex-shrink:0}
+  .app .editor-heading h1 {font-size:19px;margin:4px 0}.app .eyebrow {font-size:9px}
+  .app .save-indicator {font-size:11px;max-width:100%;white-space:normal;line-height:1.4;padding:5px 8px}
+  .app .save-indicator span {width:6px;height:6px;flex-shrink:0}
+  .app .presence-bar {flex-shrink:0;flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:6px 12px;min-height:44px}
+  .app .presence-bar>* {flex-shrink:0}.app .presence-peer {min-height:40px}
+  .app .script-workspace,.app .script-main {min-width:0;min-height:0}
+  .app .script-main .toolbar {flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;flex-shrink:0;margin:0 6px;padding:4px;gap:4px;min-height:54px;border-radius:12px;scrollbar-width:thin}
+  .app .toolbar>* {flex-shrink:0}.app .toolbar .toolbar-spacer {display:none}
+  .app .toolbar :is(.icon-button,.format-button) {min-width:44px;width:44px;height:44px;font-size:18px}
+  .app .toolbar select {min-width:180px;width:180px;min-height:44px;font-size:16px}
+  .app .toolbar .template-button {max-width:none;min-height:44px;padding:8px;font-size:12px}
+  .app .editor-search {margin:4px 6px;gap:6px;padding:6px;max-height:40%;overflow:auto;flex-shrink:0}
+  .app .editor-search input {font-size:16px;min-height:44px;min-width:0;flex-basis:calc(100% - 12px)}
+  .app .editor-search button {min-width:44px;min-height:44px}
+  .app .script-main .writing-area {min-height:0;min-width:0;overflow:hidden}
+  .app .script-main .page-scroll {padding:0 8px 24px;min-width:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:30px}
+  .app .script-main .page-meta {min-height:36px;padding:5px 2px;font-size:10px}
+  .app .script-main .page-scroll:has(.screenplay:not(.screenplay-paged)) .page-fit {display:none}
+  .app .script-main .screenplay.continuous:not(.screenplay-paged) {zoom:1!important;width:100%;max-width:100%;min-height:calc(var(--mobile-viewport-height,100dvh) - 200px);padding:24px 20px 80px;border-radius:12px;margin-top:0}
+  .app .screenplay:not(.screenplay-paged) .script-document {font:16px/1.4 'Courier New',monospace;min-height:0}
+  .app .screenplay:not(.screenplay-paged) .script-document p {font-size:16px!important;line-height:1.4!important;margin-left:0!important;margin-right:0!important}
+  .app .screenplay:not(.screenplay-paged) .script-document p.type-character {margin-left:25%!important}
+  .app .screenplay:not(.screenplay-paged) .script-document :is(p.type-dialogue,p.type-lyrics) {margin-left:8%!important;margin-right:8%!important}
+  .app .screenplay:not(.screenplay-paged) .script-document p.type-parenthetical {margin-left:14%!important;margin-right:8%!important}
+  .app .script-document p[data-writer-number]::after {right:calc(100% + 5px);font-size:9px}
+  .app .statusbar {padding:5px 12px calc(5px + env(safe-area-inset-bottom));min-height:30px;flex-shrink:0;line-height:1.4;font-size:11px}
+  .app .screenplay-inspector {display:none!important}
+  .app .inspector-open .screenplay-inspector {display:flex!important;position:fixed;z-index:220;top:0;left:0;width:100%!important;height:var(--mobile-viewport-height,100dvh);padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);border:0;overflow:auto;overscroll-behavior:contain}
+  .mobile-inspector-heading {position:sticky;top:0;background:var(--surface-sidebar);z-index:1}
+  .app .screenplay-inspector :is(input:not([type=checkbox]),textarea,select) {font-size:16px;min-height:44px}
+  .app .screenplay-inspector :is(.comment-submit,.quick-types button,.review-actions button,.dictionary-items button) {min-height:44px}
+  .app .mobile-pane-tabs {display:flex;gap:6px;padding:6px 8px;flex-shrink:0}
+  .app .mobile-pane-tabs button {flex:1;min-height:44px;border-radius:10px;background:var(--surface-panel);color:var(--text-primary);border:1px solid var(--border-color)}
+  .app .mobile-pane-tabs button[aria-pressed=true] {background:var(--accent-soft);border-color:var(--accent)}
+  .app .script-main .writing-area.split {display:flex}
+  .app .writing-area.split .page-scroll {display:none;flex:1}
+  .app .writing-area.split .pane-active {display:block;border:0}
+  .app .autocomplete {max-width:calc(100vw - 16px);max-height:min(240px,45dvh)}
+  .app .autocomplete button {min-height:44px}
+  .app .exit-zen {min-height:44px;top:calc(8px + env(safe-area-inset-top));right:10px}
+  .app.zen :is(.topbar,.editor-heading,.presence-bar,.statusbar) {display:none!important}
+  .app.zen .script-main .page-scroll {padding-top:56px}
+  .app .toast {bottom:calc(14px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 24px);gap:10px;overflow-wrap:anywhere}
+  .app .toast button {min-width:44px;min-height:44px;flex-shrink:0}
+  .shared-reader>header {padding:16px max(14px,env(safe-area-inset-right)) 12px max(14px,env(safe-area-inset-left))}
+  .shared-reader>header h1 {font-size:23px;overflow-wrap:anywhere}
+  .shared-reader>header :is(button,a) {min-height:44px;display:inline-flex;align-items:center;padding:8px 12px;max-width:100%}
+  .shared-reader .screenplay.continuous {width:100%;max-width:100%;padding:24px 20px;min-height:0}
+  .shared-reader .script-document {font-size:16px;line-height:1.4;min-height:0}
+  .shared-reader .script-document p.type-character {padding-left:25%}
+  .shared-reader .script-document :is(p.type-dialogue,p.type-lyrics) {padding-inline:8%}
+  .shared-reader .script-document p.type-parenthetical {padding-left:14%;padding-right:8%}
+  .shared-reader .presence-bar {max-width:100%;overflow-x:auto;flex-wrap:nowrap}
+  .shared-reader .presence-bar>* {flex-shrink:0}
+  .app .dev-tabbar {flex-wrap:nowrap;overflow-x:auto;min-width:0}
+  .app .dev-tabbar button {flex-shrink:0}
+  :root[data-mobile-keyboard=true] .app .topbar {min-height:48px;padding-top:4px;grid-template-columns:44px minmax(0,1fr)}
+  :root[data-mobile-keyboard=true] .app :is(.brand,.top-actions,.editor-heading,.presence-bar,.statusbar,.page-meta) {display:none}
+  :root[data-mobile-keyboard=true] .app .project-name {grid-column:2;padding:0}
+  :root[data-mobile-keyboard=true] .app .mobile-pane-tabs {padding-block:2px}
+  :root[data-mobile-keyboard=true] .app .mobile-pane-tabs button {min-height:36px}
+}
+@media screen and (max-width:430px) {.app .brand b{display:none}.app .topbar{gap:4px}.app .top-actions :is(.outline-button,.gold-button){padding-inline:8px}}
+@media print {.mobile-menu-button,.mobile-menu-backdrop,.mobile-drawer-heading,.mobile-inspector-heading,.mobile-pane-tabs{display:none!important}}

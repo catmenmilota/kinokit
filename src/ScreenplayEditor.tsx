@@ -14,6 +14,7 @@ import { screenplayPages, refreshScreenplayPages } from './screenplayPages';
 import { captureEditorSelection, restoreEditorSelection } from './editorSelection';
 import { getPreferences, usePreferences } from './preferences';
 import type { PresencePeer } from './presence';
+import { useMobileLayout, useMobileDialog } from './mobileLayout';
 import './screenplay.css';
 import './print-title.css';
 import './review.css';
@@ -96,12 +97,15 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
   project:Project;onChange:(project:Project)=>void;active:string;onActive:(id:string)=>void;zen:boolean;onZen:()=>void;
   participants?:PresencePeer[];onCursor?:(cursor:{blockId:string;from:number;to:number})=>void;
 }) {
+  const mobile=useMobileLayout(false);
+  const inspectorPanel=useRef<HTMLElement>(null);
   const [preferences]=usePreferences();
   const cursorRef=useRef(onCursor);cursorRef.current=onCursor;
   const reportCursor=(editor:Editor)=>{const {$from,$to}=editor.state.selection;cursorRef.current?.({blockId:$from.parent.attrs.id,from:$from.parentOffset,to:$from.sameParent($to)?$to.parentOffset:$from.parentOffset});};
   const latest=useRef({project,onChange,onActive});latest.current={project,onChange,onActive};
   const [tick,setTick]=useState(0);const [split,setSplit]=useState(false);const [formatOpen,setFormatOpen]=useState(false);
   const [inspectorOpen,setInspectorOpen]=useState(false);const [fit,setFit]=useState(true);const [scale,setScale]=useState(1);
+  useMobileDialog(mobile&&inspectorOpen&&!zen,inspectorPanel,()=>setInspectorOpen(false));
   const [activePane,setActivePane]=useState<'left'|'right'>('left');
   const activeSide=useRef<'left'|'right'>('left');
   const editors=useRef<{left:Editor|null;right:Editor|null}>({left:null,right:null});
@@ -160,7 +164,9 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     const items=[...new Set(pool)].filter(s=>s.toLocaleLowerCase().startsWith(token.toLocaleLowerCase())&&s.toLocaleLowerCase()!==token.toLocaleLowerCase()).slice(0,8);
     if(!items.length){setSuggestion(null);return;}
     const coords=editor.view.coordsAtPos($from.pos);
-    setSuggestion({items,index:0,from:$from.pos-token.length,to:$from.pos,x:Math.min(coords.left,window.innerWidth-250),y:coords.bottom+5});
+    const viewport=window.visualViewport;const top=viewport?.offsetTop??0;const bottom=top+(viewport?.height??window.innerHeight);
+    const height=Math.min(240,items.length*44+28);
+    setSuggestion({items,index:0,from:$from.pos-token.length,to:$from.pos,x:Math.max(8,Math.min(coords.left,(viewport?.width??window.innerWidth)-258)),y:Math.max(top+8,coords.bottom+height+5>bottom?coords.top-height-5:coords.bottom+5)});
   };
   const syncDocument=(target:Editor,content:JSONContent)=>{
     const snapshot=captureEditorSelection(target.state.doc,target.state.selection);
@@ -351,7 +357,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     onChange({...project,blocks});
   };
   return <div className={`script-workspace ${zen?'script-zen':''} ${inspectorOpen?'inspector-open':''}`}>
-    <div className="script-main">
+    <div className="script-main" inert={mobile&&inspectorOpen&&!zen}>
       <div className="toolbar">
         <select aria-label="Тип блока" value={selected?.type??'action'} onChange={e=>setType(e.target.value as BlockType)}>{types.map(t=><option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}</select>
         <button className="icon-button" title="Добавить блок после текущего" onClick={()=>editor?.chain().focus().splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:'action'}).run()}>＋</button>
@@ -376,7 +382,8 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       </div>
       <footer className="statusbar"><span>{statistics.words} слов · ≈ {statistics.pages} стр. · ≈ {statistics.minutes} мин.</span><span>Enter — следующий блок · Tab — тип · Backspace — объединить</span></footer>
     </div>
-    {!zen&&<aside className="inspector screenplay-inspector">
+    {!zen&&<aside ref={inspectorPanel} role={mobile&&inspectorOpen?'dialog':undefined} aria-modal={mobile&&inspectorOpen?true:undefined} aria-label="Комментарии и справочники сценария" className="inspector screenplay-inspector">
+      <div className="mobile-inspector-heading"><b>Сценарий · инструменты</b><button onClick={()=>setInspectorOpen(false)} aria-label="Закрыть панель сценария">✕</button></div>
       {formatOpen&&<div className="inspector-section quick-types"><button onClick={()=>moveBlock(-1)}>↑ Предыдущий блок</button>{types.map((type,index)=><button className={selected?.type===type?'current':''} key={type} onClick={()=>setType(type)}><kbd>{index}</kbd>{BLOCK_LABELS[type]}</button>)}<button onClick={()=>moveBlock(1)}>↓ Следующий блок</button></div>}
       <div className="inspector-section scene-participants"><label>ПЕРСОНАЖИ СЦЕНЫ</label><p>{sceneCharacters.join(', ')||'В этой сцене пока нет персонажей'}</p><textarea aria-label="Участники сцены" disabled={!currentScene} placeholder="Имена через запятую" value={participantBlock?.text??''} onChange={e=>writeParticipants(e.target.value)}/><button className="comment-submit" disabled={!currentScene||!sceneCharacters.length} onClick={()=>writeParticipants(sceneCharacters.join(', '))}>Вставить персонажей сцены</button></div><div className="inspector-section"><label>ОПИСАНИЕ СЦЕНЫ</label><textarea aria-label="Описание текущей сцены" disabled={!currentScene} value={currentScene?development.sceneCards[currentScene.id]?.synopsis??'':''} onChange={e=>currentScene&&onChange({...project,development:{...development,sceneCards:{...development.sceneCards,[currentScene.id]:{...development.sceneCards[currentScene.id],synopsis:e.target.value}}}})}/><button className="comment-submit" disabled={!currentScene||!development.sceneCards[currentScene.id]?.synopsis} onClick={()=>editor?.chain().focus().insertContent({type:'text',text:development.sceneCards[currentScene!.id].synopsis}).run()}>Вставить описание в текст ↗</button></div>
       <div className="inspector-section"><label>ЗАМЕТКА К БЛОКУ</label><textarea aria-label="Заметка к блоку" value={selected?.note??''} onChange={e=>editor?.commands.updateAttributes('paragraph',{note:e.target.value})}/><label className="marker-label"><input type="checkbox" checked={Boolean(selected?.marker)} onChange={e=>editor?.commands.updateAttributes('paragraph',{marker:e.target.checked?'review':''})}/>Закладка для доработки</label></div>

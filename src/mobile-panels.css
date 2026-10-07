@@ -1,0 +1,184 @@
+/* Mobile project panels. Screen-only rules leave document exports untouched. */
+@media screen and (max-width: 760px) {
+  .app :is(.development-panel, .director-panel, .budget-panel, .planning-panel,
+    .projects-panel, .sharing-panel, .dashboard-content),
+  .shared-content {
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 14px;
+    overflow-wrap: anywhere;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+
+  .app .production-panel {
+    padding: 0 14px max(24px, env(safe-area-inset-bottom)) !important;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+  .app .production-panel div[style*="grid-template-columns"] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .app .production-panel label { min-width: 0 !important; max-width: 100%; }
+
+  .app :is(.development-panel, .director-panel, .budget-panel, .planning-panel,
+    .projects-panel, .sharing-panel, .production-panel, .dashboard-content) button,
+  .shared-reader :is(.shared-tabs button, .presence-peer), .app .presence-peer,
+  section[aria-label="Учётная запись"] button {
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    white-space: normal;
+    touch-action: manipulation;
+  }
+
+  /* Inline styles in the production/account forms otherwise keep 12–13px text. */
+  .app :is(.development-panel, .director-panel, .budget-panel, .planning-panel,
+    .projects-panel, .sharing-panel, .production-panel, .dashboard-content)
+    :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]), select, textarea),
+  section[aria-label="Учётная запись"] :is(input, select, textarea),
+  .presence-bar > input {
+    font-size: 16px !important;
+    min-height: 44px;
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  .app :is(.development-panel, .budget-panel, .planning-panel, .sharing-panel,
+    .production-panel) label:has(> input:is([type="checkbox"], [type="radio"])),
+  .app .sharing-scopes label {
+    min-height: 44px;
+  }
+
+  .app :is(.dev-form-grid, .titlepage-layout, .materials-layout, .tools-grid,
+    .dictionary-grid, .dev-character-grid, .scene-card-grid, .planning-notes-grid,
+    .planning-link-fields, .preferences-fields, .projects-grid),
+  .sharing-scopes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .app :is(.dev-sheet, .project-card, .sharing-card, .planning-note,
+    .budget-comparison, .budget-automatic, .budget-records, .director-columns) {
+    padding: 16px;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .app :is(.dev-section-header, .budget-heading, .budget-section-heading,
+    .planning-heading, .section-description, .director-summary,
+    .director-actions, .budget-filtered-total, .dev-text-footer) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .app :is(.dev-button-row, .director-actions > div, .budget-tabs,
+    .projects-actions, .project-card > div, .sharing-actions, .sharing-row) {
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .app :is(.budget-filters, .planning-filters) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app :is(.budget-filters, .planning-filters) > label,
+  .app :is(.budget-filters > label.budget-search, .planning-filters .planning-search),
+  .app .sharing-row span,
+  .app .projects-actions p {
+    min-width: 0;
+  }
+
+  .app .director-add select { max-width: 100%; width: 100%; }
+  .app .director-column-row { gap: 8px; flex-wrap: wrap; }
+  .app .director-column-row input { flex: 1 1 140px; }
+  .app .director-scene > header { gap: 8px; align-items: flex-start; }
+  .app .director-scene > header h3 { min-width: 0; flex-basis: 70%; }
+  .app .director-scene > header small { margin-left: 0; white-space: normal; }
+  .app .director-statbar { gap: 12px; padding: 14px; }
+
+  /* Keep all wide tables within their own scroll area, not the viewport. */
+  .app :is(.budget-table-scroll, .director-table-scroll, .preferences-table-wrap),
+  .app :is(.production-panel, .dashboard-content) div:has(> table),
+  .shared-table-scroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .app .statistics-table { min-width: 650px; }
+  .app .director-table :is(th, td) { padding: 12px 8px; }
+  .app .director-table textarea { min-height: 130px; }
+  .app .shot-order { flex-wrap: wrap; }
+
+  /* The status select remains a touch alternative to dragging tasks. */
+  .app .planning-board-scroll { overflow-x: visible; padding-bottom: 0; }
+  .app .planning-board { grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 18px; }
+  .app .planning-column { min-height: 0; }
+  .app .planning-task > header, .app .planning-note > header { flex-wrap: wrap; }
+  .app .task-card-footer { flex-wrap: wrap; }
+  .app .task-card-footer select { max-width: none; flex: 1 1 150px; }
+  .app .task-description-preview { -webkit-line-clamp: 5; }
+  .app .planning-note-colors, .app .card-colors { flex-wrap: wrap; gap: 8px; }
+  .app :is(.planning-note-colors, .card-colors) button {
+    width: 44px;
+    height: 44px;
+    border: 12px solid var(--surface-panel);
+    border-radius: 50%;
+  }
+
+  .app .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .app .stat-card { min-width: 0; padding: 14px; }
+  .app .stat-card b { font-size: 23px; overflow-wrap: anywhere; }
+  .app .type-stats { padding: 14px; }
+  .app .type-stats > div { flex-wrap: wrap; gap: 8px; }
+  .app .type-stats > div > span { width: 100%; }
+  .app .type-stats .bar-track { flex-basis: 65%; }
+  .app .version-row { flex-wrap: wrap; }
+  .app .version-row > div { min-width: 0; flex-basis: 70%; }
+
+  .app .titlepage-preview { padding: 24px; min-height: 400px; }
+  .app .materials-list { max-height: 220px; overflow: auto; }
+  .app .shortcuts-list > div, .app .block-reference > div { display: block; }
+  .app .shortcuts-list dd { text-align: left; margin-top: 10px; }
+  .app .project-facts > div { flex-wrap: wrap; gap: 8px; }
+  .app .project-facts span { white-space: normal; }
+
+  .sharing-entry { margin: 20px auto; padding: 16px; max-width: 100%; box-sizing: border-box; }
+  .shared-content { padding-top: 14px; }
+  .shared-read-card { padding: 14px; }
+  .shared-tabs { gap: 8px; }
+  .presence-bar { gap: 8px; }
+  .presence-peer { max-width: 100%; flex-wrap: wrap; text-align: left; }
+  section[aria-label="Учётная запись"] { padding: 16px !important; box-sizing: border-box; overflow-wrap: anywhere; }
+
+  .app .storyboard-modal {
+    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    box-sizing: border-box;
+  }
+  .app .storyboard-modal > div { max-height: 100%; min-height: 0; overflow: auto; }
+  .app .storyboard-modal header { flex-wrap: wrap; gap: 8px; padding: 12px; }
+  .app .storyboard-modal header :is(button, a) { min-height: 44px; min-width: 44px; display: grid; place-items: center; }
+  .app .storyboard-modal img { max-height: calc(100dvh - 160px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); padding: 0 12px 12px; }
+}
+
+@media screen and (max-width: 480px) {
+  .app :is(.budget-overview, .budget-base-totals, .planning-stats, .stats-grid),
+  .shared-facts { grid-template-columns: minmax(0, 1fr); }
+  .app :is(.projects-actions, .budget-export-actions, .sharing-actions) { align-items: stretch; }
+  .app :is(.projects-actions, .budget-export-actions, .sharing-actions) > button { flex: 1 1 140px; }
+  .app .sharing-custom-link { padding: 12px; }
+  .app .sharing-row { align-items: flex-start; }
+  .app .sharing-row > span { flex-basis: 100%; }
+  .app .budget-panel.budget-embedded { padding-inline: 0; }
+  .app .preferences-table :is(th, td) { padding: 8px; }
+}
