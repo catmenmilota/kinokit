@@ -4,11 +4,25 @@ import { Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Paragraph from '@tiptap/extension-paragraph';
 import Highlight from '@tiptap/extension-highlight';
-import { Plugin } from '@tiptap/pm/state';
-import { BLOCK_LABELS, NEXT_BLOCK_TYPE, createBlock, normalizeCharacterName, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun } from './domain';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { BLOCK_LABELS, NEXT_BLOCK_TYPE, createBlock, normalizeCharacterName, getScenes, getStatistics, type BlockType, type Project, type ScriptBlock, type ScriptRun, type Comment, type CommentAnchor } from './domain';
+import { createCommentAnchors, createRangeComment, reconcileCommentAnchors } from './review';
 import { DEFAULT_BLOCK_STYLES, getDevelopment, getSuggestions, parsedSceneLocation } from './development';
 import './screenplay.css';
 import './print-title.css';
+import './review.css';
+
+const reviewKey = new PluginKey<DecorationSet>('screenplayComments');
+const commentHighlights = Extension.create({name:'commentHighlights',addProseMirrorPlugins(){return [new Plugin<DecorationSet>({
+  key:reviewKey,
+  state:{init:()=>DecorationSet.empty,apply(tr,previous){
+    const ranges=tr.getMeta(reviewKey) as {from:number;to:number;active:boolean}[]|undefined;
+    if(ranges)return DecorationSet.create(tr.doc,ranges.filter(range=>range.from<range.to&&range.to<=tr.doc.content.size).map(range=>Decoration.inline(range.from,range.to,{class:`review-range${range.active?' review-range-active':''}`})));
+    return previous.map(tr.mapping,tr.doc);
+  }},
+  props:{decorations:state=>reviewKey.getState(state)},
+})];}});
 
 const types: BlockType[] = ['scene','participants','action','character','dialogue','parenthetical','title','note','transition','textnote','lyrics'];
 const dictionaryLabels = {scenePlaces:'Места сцен',sceneTimes:'Времена сцен',sceneDays:'Дни сцен',characterStates:'Состояния персонажей',transitions:'Переходы'};
@@ -74,6 +88,21 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
   const [caseSensitive,setCaseSensitive]=useState(false);const [matchIndex,setMatchIndex]=useState(-1);
   const [dictionary,setDictionary]=useState<Dictionary>('scenePlaces');const [candidate,setCandidate]=useState('');const [editing,setEditing]=useState<number|null>(null);
   const [comment,setComment]=useState('');const [suggestion,setSuggestion]=useState<Suggestion|null>(null);
+  const commentInput=useRef<HTMLTextAreaElement>(null);
+  const [commentScope,setCommentScope]=useState<'block'|'project'>('block');
+  const [commentState,setCommentState]=useState<'open'|'all'|'resolved'>('open');
+  const [focusedComment,setFocusedComment]=useState<string|null>(null);
+  const [commentTarget,setCommentTarget]=useState<CommentAnchor[]>([]);
+  const captureCommentTarget=(editor:Editor)=>{
+    const {from,to,empty}=editor.state.selection;
+    const selections:{blockId:string;from:number;to:number}[]=[];
+    if(!empty)editor.state.doc.descendants((node,pos)=>{
+      if(!node.isTextblock||!node.attrs.id)return;
+      const start=Math.max(from,pos+1);const end=Math.min(to,pos+1+node.content.size);
+      if(start<end)selections.push({blockId:node.attrs.id,from:start-pos-1,to:end-pos-1});
+    });
+    setCommentTarget(createCommentAnchors(blocksOf(editor),selections));
+  };
   const suggestionRef=useRef<Suggestion|null>(null);suggestionRef.current=suggestion;
   const dismissed=useRef('');
   const strict=project.strictFormatting!==false;
@@ -109,7 +138,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     setSuggestion({items,index:0,from:$from.pos-token.length,to:$from.pos,x:Math.min(coords.left,window.innerWidth-250),y:coords.bottom+5});
   };
   const editor:Editor|null=useEditor({
-    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,Highlight],
+    extensions:[StarterKit.configure({paragraph:false,heading:false,blockquote:false,bulletList:false,orderedList:false,listItem:false,listKeymap:false,code:false,codeBlock:false,horizontalRule:false,link:false,strike:false,trailingNode:false}),screenplayParagraph,flow,Highlight,commentHighlights],
     content:documentOf(project.blocks),
     editorProps:{attributes:{class:'script-document',role:'textbox','aria-label':'Сценарий — непрерывный редактор','aria-multiline':'true',lang:'ru'},
       handleKeyDown:(view,event)=>{
@@ -122,8 +151,8 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         if(latest.current.project.strictFormatting!==false&&(event.ctrlKey||event.metaKey)&&['b','i','u'].includes(event.key.toLowerCase()))return true;
         return false;
       }},
-    onUpdate:({editor})=>{const {project,onChange}=latest.current;onChange({...project,blocks:blocksOf(editor)});setTick(n=>n+1);refreshSuggestion(editor);},
-    onSelectionUpdate:({editor})=>{const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);setTick(n=>n+1);refreshSuggestion(editor);},
+    onUpdate:({editor})=>{const {project,onChange}=latest.current;const blocks=blocksOf(editor);onChange({...project,blocks,comments:[...reconcileCommentAnchors(project.comments,project.blocks,blocks)]});captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
+    onSelectionUpdate:({editor})=>{const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);},
     onBlur:()=>setSuggestion(null),
   });
   useEffect(()=>{
@@ -132,6 +161,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       const old=editor.state.selection;editor.commands.setContent(next,{emitUpdate:false});
       const max=editor.state.doc.content.size-1;
       editor.commands.setTextSelection({from:Math.min(old.from,max),to:Math.min(old.to,max)});
+      captureCommentTarget(editor);
     }
   },[editor,project.blocks]);
   useEffect(()=>{
@@ -140,6 +170,30 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===active){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});
   },[editor,active]);
   const selected=project.blocks.find(b=>b.id===active);const development=getDevelopment(project);
+  const positionOf=(anchor:CommentAnchor):{from:number;to:number}|null=>{
+    if(!editor||anchor.status!=='current')return null;
+    let range:{from:number;to:number}|null=null;
+    editor.state.doc.descendants((node,pos)=>{
+      if(node.attrs.id!==anchor.blockId)return;
+      const text=node.textBetween(0,node.content.size,'\n','\n');
+      if(anchor.from>=0&&anchor.to<=text.length&&text.slice(anchor.from,anchor.to)===anchor.quote)range={from:pos+1+anchor.from,to:pos+1+anchor.to};
+      return false;
+    });return range;
+  };
+  useEffect(()=>{
+    if(!editor)return;
+    const ranges=project.comments.filter(item=>!item.resolved||item.id===focusedComment).flatMap(item=>(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor);return range?[{...range,active:item.id===focusedComment}]:[];}));
+    editor.view.dispatch(editor.state.tr.setMeta(reviewKey,ranges));
+  },[editor,project.comments,project.blocks,focusedComment]);
+  const jumpComment=(item:Comment)=>{
+    if(!editor)return;setFocusedComment(item.id);
+    const ranges=(item.anchors??[]).flatMap(anchor=>{const range=positionOf(anchor);return range?[range]:[];}).sort((a,b)=>a.from-b.from);
+    if(ranges.length){editor.chain().focus().setTextSelection({from:ranges[0].from,to:ranges.at(-1)!.to}).scrollIntoView().run();}
+    else if(!item.anchors?.length&&project.blocks.some(block=>block.id===item.blockId)){
+      onActive(item.blockId);editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===item.blockId){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});
+    }
+  };
+  const shownComments=project.comments.filter(item=>(commentScope==='project'||item.blockId===active||item.anchors?.some(anchor=>anchor.blockId===active))&&(commentState==='all'||Boolean(item.resolved)===(commentState==='resolved')));
   useEffect(()=>{
     if(!editor)return;
     editor.view.dom.setAttribute('spellcheck',String(development.settings.spellcheck));
@@ -152,7 +206,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       el.style.marginLeft=`${base.indentLeft}mm`;el.style.marginRight=`${base.indentRight}mm`;
     });
   },[editor,development.settings,strict,tick]);
-  useEffect(()=>{setComment('');},[active]);
+  useEffect(()=>{setComment('');setFocusedComment(null);setCommentTarget([]);},[project.id]);
   useEffect(()=>{
     const container=pageScroll.current;if(!container)return;
     const resize=new ResizeObserver(()=>{
@@ -179,6 +233,10 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     else{const range=occurrences[Math.max(0,matchIndex)]??occurrences[0];editor.chain().focus().insertContentAt(range,replacement?{type:'text',text:replacement}:'').run();setMatchIndex(-1);}
   };
   useEffect(()=>{const handler=(event:KeyboardEvent)=>{
+    if((event.ctrlKey||event.metaKey)&&event.altKey&&event.key.toLowerCase()==='m'){
+      event.preventDefault();if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);
+      window.requestAnimationFrame(()=>commentInput.current?.focus());return;
+    }
     if(event.key==='F2'){event.preventDefault();setSplit(v=>!v);}
     if(event.key==='F3'){event.preventDefault();moveMatch(event.shiftKey?-1:1);}
     if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){event.preventDefault();setSearchOpen(v=>!v);}
@@ -223,6 +281,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         <button className="icon-button" disabled={!editor?.can().redo()} onClick={()=>editor?.chain().focus().redo().run()} title="Повторить Ctrl+Shift+Z">↷</button>
         <button className="format-button" aria-pressed={(project.scriptAlignment??'justify')==='justify'} title="Текст по ширине" onClick={()=>onChange({...project,scriptAlignment:(project.scriptAlignment??'justify')==='justify'?'left':'justify'})}>☰</button><div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
         <button className="icon-button" title="Панель типов блоков" onClick={()=>{setFormatOpen(v=>!v);setInspectorOpen(true);}}>≡</button>
+        <button className="icon-button" title="Комментарий к выделению или блоку · Ctrl+Alt+M" aria-label="Добавить комментарий" onMouseDown={event=>event.preventDefault()} onClick={()=>{if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);window.requestAnimationFrame(()=>commentInput.current?.focus());}}>✎</button>
         <button className="icon-button" title="Два вида F2" onClick={()=>setSplit(v=>!v)}>▥</button>
         <button className="icon-button" title="Поиск и замена Ctrl+F" onClick={()=>setSearchOpen(v=>!v)}>⌕</button>
         <button className="icon-button" title="Заметки и справочники" onClick={()=>setInspectorOpen(v=>!v)}>☷</button>
@@ -238,7 +297,32 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       <div className="inspector-section scene-participants"><label>ПЕРСОНАЖИ СЦЕНЫ</label><p>{sceneCharacters.join(', ')||'В этой сцене пока нет персонажей'}</p><textarea aria-label="Участники сцены" disabled={!currentScene} placeholder="Имена через запятую" value={participantBlock?.text??''} onChange={e=>writeParticipants(e.target.value)}/><button className="comment-submit" disabled={!currentScene||!sceneCharacters.length} onClick={()=>writeParticipants(sceneCharacters.join(', '))}>Вставить персонажей сцены</button></div><div className="inspector-section"><label>ОПИСАНИЕ СЦЕНЫ</label><textarea aria-label="Описание текущей сцены" disabled={!currentScene} value={currentScene?development.sceneCards[currentScene.id]?.synopsis??'':''} onChange={e=>currentScene&&onChange({...project,development:{...development,sceneCards:{...development.sceneCards,[currentScene.id]:{...development.sceneCards[currentScene.id],synopsis:e.target.value}}}})}/><button className="comment-submit" disabled={!currentScene||!development.sceneCards[currentScene.id]?.synopsis} onClick={()=>editor?.chain().focus().insertContent({type:'text',text:development.sceneCards[currentScene!.id].synopsis}).run()}>Вставить описание в текст ↗</button></div>
       <div className="inspector-section"><label>ЗАМЕТКА К БЛОКУ</label><textarea aria-label="Заметка к блоку" value={selected?.note??''} onChange={e=>editor?.commands.updateAttributes('paragraph',{note:e.target.value})}/><label className="marker-label"><input type="checkbox" checked={Boolean(selected?.marker)} onChange={e=>editor?.commands.updateAttributes('paragraph',{marker:e.target.checked?'review':''})}/>Закладка для доработки</label></div>
       {project.blocks.some(b=>b.marker)&&<div className="inspector-section review-bookmarks"><label>ЗАКЛАДКИ</label>{project.blocks.filter(b=>b.marker).map(block=><button key={block.id} onClick={()=>onActive(block.id)}>● {block.text.slice(0,55)||BLOCK_LABELS[block.type]}</button>)}</div>}
-      <div className="inspector-section"><label>КОММЕНТАРИИ</label>{project.comments.filter(c=>c.blockId===active).map(c=><div className="comment" key={c.id}><p>{c.text}</p><button title="Удалить комментарий" onClick={()=>onChange({...project,comments:project.comments.filter(x=>x.id!==c.id)})}>×</button></div>)}<textarea aria-label="Новый комментарий" value={comment} placeholder="Комментарий…" onChange={e=>setComment(e.target.value)}/><button className="comment-submit" disabled={!comment.trim()||!selected} onClick={()=>{onChange({...project,comments:[...project.comments,{id:crypto.randomUUID(),blockId:active,text:comment.trim(),createdAt:new Date().toISOString()}]});setComment('');}}>Добавить</button></div>
+      <div className="inspector-section review-comments">
+        <label>КОММЕНТАРИИ · {project.comments.filter(item=>!item.resolved).length} открытых</label>
+        <div className="review-filters"><select aria-label="Область комментариев" value={commentScope} onChange={event=>setCommentScope(event.target.value as 'block'|'project')}><option value="block">Текущий блок</option><option value="project">Весь проект</option></select><select aria-label="Статус комментариев" value={commentState} onChange={event=>setCommentState(event.target.value as 'open'|'all'|'resolved')}><option value="open">Открытые</option><option value="all">Все</option><option value="resolved">Закрытые</option></select></div>
+        {shownComments.map(item=>{
+          const missingBlock=!project.blocks.some(block=>block.id===item.blockId);
+          const deletedFragment=item.anchors?.some(anchor=>anchor.status==='deleted'||!project.blocks.some(block=>block.id===anchor.blockId))||missingBlock;
+          const warning=item.anchors?.some(anchor=>anchor.status!=='current')||deletedFragment;
+          const canJump=item.anchors?.length?item.anchors.some(anchor=>positionOf(anchor)!==null):!missingBlock;
+          return <article className={`review-comment${item.resolved?' review-resolved':''}${focusedComment===item.id?' review-focused':''}`} key={item.id}>
+            <div className="review-comment-heading"><span>{item.resolved?'Закрыт':'Открыт'}</span><button aria-label="Удалить комментарий" title="Удалить комментарий" onClick={()=>{onChange({...project,comments:project.comments.filter(other=>other.id!==item.id)});if(focusedComment===item.id)setFocusedComment(null);}}>×</button></div>
+            {item.anchors?.length?<blockquote>{item.anchors.map(anchor=>anchor.quote).join('\n')}</blockquote>:<small>Комментарий к блоку</small>}
+            <p className="review-comment-text">{item.text}</p>
+            {warning&&<p className="review-warning">{deletedFragment?'Исходный фрагмент удалён.':'Исходный фрагмент изменён; проверьте привязку.'} Цитата сохранена.</p>}
+            <div className="review-actions"><button disabled={!canJump} onClick={()=>jumpComment(item)}>К тексту ↗</button><button onClick={()=>onChange({...project,comments:project.comments.map(other=>other.id===item.id?{...other,resolved:!other.resolved}:other)})}>{item.resolved?'Открыть снова':'Закрыть'}</button>
+              <button disabled={!commentTarget.length} title="Заменить привязку текущим выделением в сценарии" onClick={()=>{onChange({...project,comments:project.comments.map(other=>other.id===item.id?{...other,blockId:commentTarget[0].blockId,anchors:commentTarget.map(anchor=>({...anchor}))}:other)});setFocusedComment(item.id);}}>Привязать к выделению</button>
+            </div>
+          </article>;
+        })}
+        {!shownComments.length&&<p className="review-empty">Замечаний по этому фильтру нет.</p>}
+        <div className="review-target"><small>{commentTarget.length?`К выделению · ${commentTarget.length} ${commentTarget.length===1?'блок':'блоков'}`:'К текущему блоку'}</small>{commentTarget.length>0&&<blockquote>{commentTarget.map(anchor=>anchor.quote).join('\n')}</blockquote>}</div>
+        <textarea ref={commentInput} aria-label="Новый комментарий" value={comment} placeholder="Комментарий… · Ctrl+Alt+M" onChange={event=>setComment(event.target.value)}/>
+        <button className="comment-submit" disabled={!comment.trim()||(!commentTarget.length&&!selected)} onClick={()=>{
+          const item=commentTarget.length?createRangeComment(comment.trim(),commentTarget):{id:crypto.randomUUID(),blockId:active,text:comment.trim(),createdAt:new Date().toISOString()};
+          onChange({...project,comments:[...project.comments,item]});setComment('');setFocusedComment(item.id);setCommentState('open');
+        }}>Добавить комментарий</button>
+      </div>
       <div className="inspector-section dictionary"><select aria-label="Справочник автодополнения" value={dictionary} onChange={e=>{setDictionary(e.target.value as Dictionary);setCandidate('');setEditing(null);}}>{Object.entries(dictionaryLabels).map(([key,label])=><option value={key} key={key}>{label}</option>)}</select>
         <div className="dictionary-items">{getSuggestions(project)[dictionary].map((item,index)=><div key={index}><button onClick={()=>{setCandidate(item);setEditing(index);}} title="Изменить вариант">{item}</button><button title="Вставить в сценарий" onClick={()=>editor?.chain().focus().insertContent({type:'text',text:item+' '}).run()}>↗</button><button title="Удалить вариант" onClick={()=>{const suggestions=getSuggestions(project);onChange({...project,development:{...development,suggestions:{...suggestions,[dictionary]:suggestions[dictionary].filter((_,i)=>i!==index)}}});}}>×</button></div>)}</div>
         <input aria-label="Вариант автодополнения" placeholder="Новый вариант…" value={candidate} onChange={e=>setCandidate(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')updateDictionary();}}/><button className="comment-submit" onClick={updateDictionary}>{editing===null?'＋ Добавить вариант':'Сохранить изменение'}</button>

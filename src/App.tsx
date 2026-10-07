@@ -12,6 +12,7 @@ import PlanningPanel from './PlanningPanel';
 import ProjectsPanel from './ProjectsPanel';
 
 import { getDirectorStatistics } from './director';
+import { reconcileCommentAnchors } from './review';
 
 import './App.css';
 import './screenplay.css';
@@ -64,7 +65,7 @@ export default function App(){
   const directorStats=getDirectorStatistics(project);
 
   const title=navigation.find(item=>item.key===tab)?.label??'KinoKIT';
-  const update=(next:Project)=>{const ids=new Set(next.blocks.map(block=>block.id));setProject(synchronizeCharacters({...next,comments:next.comments.filter(comment=>ids.has(comment.blockId)),updatedAt:new Date().toISOString()}));};
+  const update=(next:Project)=>{const current=latest.current;const comments=next.comments===current.comments?reconcileCommentAnchors(next.comments,current.blocks,next.blocks):next.comments;setProject(synchronizeCharacters({...next,comments,updatedAt:new Date().toISOString()}));};
   useEffect(()=>{setStatus('Сохранение…');const timeout=setTimeout(()=>{try{saveProject(project);setStatus('Все изменения сохранены');}catch(error){setStatus('Ошибка сохранения');setMessage(String(error));}},400);return()=>clearTimeout(timeout);},[project]);
   useEffect(()=>{const flush=()=>{try{saveProject(latest.current);}catch{/* Visible autosave status reports errors. */}};window.addEventListener('pagehide',flush);return()=>window.removeEventListener('pagehide',flush);},[]);
   useEffect(()=>{if(!project.blocks.some(block=>block.id===active))setActive(project.blocks[0]?.id??'');},[project.blocks,active]);

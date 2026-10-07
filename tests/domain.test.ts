@@ -25,13 +25,13 @@ describe('screenplay domain', () => {
     expect(() => parseProjectJSON('{')).toThrow();
     expect(() => parseProjectJSON(exportProject(p).replace('"version": 1', '"version": 2'))).toThrow();
   });
-  it('rejects duplicate IDs and dangling comments', () => {
+  it('rejects duplicate block IDs and preserves comments for deleted blocks', () => {
     const p = createProject();
     p.blocks.push({ ...p.blocks[0] });
     expect(() => validateProject(p)).toThrow();
     p.blocks.pop();
     p.comments = [{ id: 'c', blockId: 'missing', text: '', createdAt: p.updatedAt }];
-    expect(() => validateProject(p)).toThrow();
+    expect(validateProject(p).comments).toEqual(p.comments);
   });
 });
 describe('KIT Scenarist import', () => {

@@ -2,6 +2,7 @@ import { validateDevelopment, type DevelopmentData } from './development';
 import { characterKey, validateProduction, type ProductionData } from './production';
 import { validateDirector, type DirectorData } from './director';
 import { validatePlanning, type PlanningData } from './planning';
+import { validateComments } from './review';
 
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
@@ -19,7 +20,8 @@ export interface ScriptBlock {
   id: string; type: BlockType; text: string; bold?: boolean; italic?: boolean;
   underline?: boolean; note?: string; marker?: string; runs?: ScriptRun[];
 }
-export interface Comment { id: string; blockId: string; text: string; createdAt: string }
+export interface CommentAnchor { blockId: string; from: number; to: number; quote: string; status: 'current' | 'changed' | 'deleted' }
+export interface Comment { id: string; blockId: string; text: string; createdAt: string; anchors?: CommentAnchor[]; resolved?: boolean }
 export interface Character {
   id: string; name: string; description: string; sourceBlockId?: string; autoCreated?: boolean;
 }
@@ -162,16 +164,15 @@ export function validateProject(value: unknown): Project {
     || !Array.isArray(value.versions) || (value.strictFormatting !== undefined && typeof value.strictFormatting !== 'boolean')
     || (value.scriptAlignment !== undefined && value.scriptAlignment !== 'left' && value.scriptAlignment !== 'justify'))
     throw new Error('Файл не содержит корректный проект KinoKIT.');
-  const ids = new Set(value.blocks.map(b => b.id));
-  if (!value.comments.every(c => object(c) && typeof c.id === 'string' && typeof c.blockId === 'string'
-    && ids.has(c.blockId) && typeof c.text === 'string' && typeof c.createdAt === 'string')
-    || !value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
+  const comments = validateComments(value.comments, value.blocks);
+  if (!value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
       && (c.sourceBlockId === undefined || typeof c.sourceBlockId === 'string')
       && (c.autoCreated === undefined || typeof c.autoCreated === 'boolean'))
     || !value.versions.every(v => object(v) && typeof v.id === 'string' && typeof v.name === 'string'
       && typeof v.createdAt === 'string' && validBlocks(v.blocks)))
     throw new Error('В проекте повреждены комментарии, персонажи или версии.');
   const project = structuredClone(value) as unknown as Project;
+  project.comments = comments;
   if (value.development !== undefined) project.development = validateDevelopment(value.development);
   if (value.production !== undefined) project.production = validateProduction(value.production);
   if (value.director !== undefined) project.director = validateDirector(value.director);
