@@ -15,13 +15,19 @@ export interface ShootDay {
   scenes: ScheduledScene[]; callOverrides: Record<string, string>; callNotes: string;
   /** Undefined occurs only in old projects, where every catalog item applied to every day. */
   equipment?: DayEquipment[];
+  equipmentMode?: 'day' | 'scenes';
   locationRentals?: DayLocationRental[];
+  locationRentalsMode?: 'day' | 'scenes';
   shots?: ScheduledShot[];
   lunch?: LunchSlot;
 }
 export interface DayEquipment { equipmentId: string; quantity: number }
 export interface DayLocationRental { locationId: string; quantity: number }
 export interface RentalLocation { id: string; name: string; address: string; rate: number }
+export interface SceneResources {
+  sceneId: string; castIds?: string[]; crewIds?: string[];
+  equipment?: DayEquipment[]; locationRentals?: DayLocationRental[];
+}
 export interface CastMember {
   id: string; character: string; actor: string; contact: string; call: string; rate: number;
 }
@@ -30,6 +36,7 @@ export interface EquipmentItem { id: string; name: string; quantity: number; rat
 export interface ProductionData {
   days: ShootDay[]; roster: CastMember[]; crew: CrewMember[]; equipment: EquipmentItem[]; locations?: RentalLocation[];
   budgetItems?: BudgetItem[]; actualExpenses?: ActualExpense[];
+  sceneResources?: SceneResources[];
 }
 export interface ProductionScene {
   blockId: string; number: number; title: string; signature: string; characters: string[]; shotIds?: string[];
@@ -39,36 +46,86 @@ export interface ProductionShot {
   description: string; sourceSignature: string; framing: string; camera: string; movement: string;
   sound: string; duration: number; characters: string[];
 }
-export const emptyProduction = (): ProductionData => ({ days: [], roster: [], crew: [], equipment: [], locations: [], budgetItems: [], actualExpenses: [] });
+export const emptyProduction = (): ProductionData => ({ days: [], roster: [], crew: [], equipment: [], locations: [], budgetItems: [], actualExpenses: [], sceneResources: [] });
 export function createShootDay(): ShootDay {
   return { id: crypto.randomUUID(), date: '', start: '09:00', end: '18:00', location: '', address: '',
-    notes: '', scenes: [], callOverrides: {}, callNotes: '', equipment: [], locationRentals: [], shots: [] };
+    notes: '', scenes: [], callOverrides: {}, callNotes: '', equipmentMode: 'scenes', locationRentalsMode: 'scenes', shots: [] };
 }
 export function initializeProductionEquipment(data: ProductionData): ProductionData {
-  if (data.locations !== undefined && data.budgetItems !== undefined && data.actualExpenses !== undefined
-    && data.days.every(day => day.equipment !== undefined && day.locationRentals !== undefined && day.shots !== undefined)) return data;
-  return { ...data, locations: data.locations ?? [], budgetItems: data.budgetItems ?? [], actualExpenses: data.actualExpenses ?? [], days: data.days.map(day => ({ ...day,
-    equipment: day.equipment ?? data.equipment.map(item => ({ equipmentId: item.id, quantity: item.quantity })),
-    locationRentals: day.locationRentals ?? [], shots: day.shots ?? [] })) };
+  if (data.locations !== undefined && data.budgetItems !== undefined && data.actualExpenses !== undefined && data.sceneResources !== undefined
+    && data.days.every(day => (day.equipment !== undefined || day.equipmentMode === 'scenes')
+      && (day.locationRentals !== undefined || day.locationRentalsMode === 'scenes') && day.shots !== undefined)) return data;
+  return { ...data, locations: data.locations ?? [], budgetItems: data.budgetItems ?? [], actualExpenses: data.actualExpenses ?? [], sceneResources: data.sceneResources ?? [], days: data.days.map(day => ({ ...day,
+    equipment: day.equipment ?? (day.equipmentMode === 'scenes' ? undefined : data.equipment.map(item => ({ equipmentId: item.id, quantity: item.quantity }))),
+    locationRentals: day.locationRentals ?? (day.locationRentalsMode === 'scenes' ? undefined : []), shots: day.shots ?? [] })) };
 }
-export function equipmentForDay(day: ShootDay, data: ProductionData): EquipmentItem[] {
-  const selection = day.equipment ?? data.equipment.map(item => ({ equipmentId: item.id, quantity: item.quantity }));
+export function activeSceneIdsForDay(day: ShootDay, scenes: ProductionScene[]): string[] {
+  const whole = new Set(day.scenes.map(ref => ref.blockId));
+  const shots = new Set((day.shots ?? []).map(ref => ref.shotId));
+  return scenes.filter(scene => whole.has(scene.blockId) || scene.shotIds?.some(id => shots.has(id))).map(scene => scene.blockId);
+}
+function inheritedSceneIds(day: ShootDay, scenes?: ProductionScene[]): string[] {
+  return scenes ? activeSceneIdsForDay(day, scenes) : [...new Set(day.scenes.map(ref => ref.blockId))];
+}
+function equipmentRefsForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayEquipment[] {
+  if (day.equipment !== undefined) return day.equipment;
+  if (day.equipmentMode !== 'scenes') return data.equipment.map(item => ({ equipmentId: item.id, quantity: item.quantity }));
+  const quantities = new Map<string, number>();
+  for (const id of inheritedSceneIds(day, scenes)) {
+    const refs = data.sceneResources?.find(ref => ref.sceneId === id)?.equipment ?? [];
+    refs.forEach(ref => quantities.set(ref.equipmentId, Math.max(quantities.get(ref.equipmentId) ?? 0, ref.quantity)));
+  }
+  return [...quantities].map(([equipmentId, quantity]) => ({ equipmentId, quantity }));
+}
+function locationRefsForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayLocationRental[] {
+  if (day.locationRentals !== undefined) return day.locationRentals;
+  if (day.locationRentalsMode !== 'scenes') return [];
+  const quantities = new Map<string, number>();
+  for (const id of inheritedSceneIds(day, scenes)) {
+    const refs = data.sceneResources?.find(ref => ref.sceneId === id)?.locationRentals ?? [];
+    refs.forEach(ref => quantities.set(ref.locationId, Math.max(quantities.get(ref.locationId) ?? 0, ref.quantity)));
+  }
+  return [...quantities].map(([locationId, quantity]) => ({ locationId, quantity }));
+}
+export function equipmentForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): EquipmentItem[] {
+  const selection = equipmentRefsForDay(day, data, scenes);
   return selection.flatMap(ref => {
     const item = data.equipment.find(item => item.id === ref.equipmentId);
     return item ? [{ ...item, quantity: ref.quantity }] : [];
   });
 }
-export function missingDayEquipment(day: ShootDay, data: ProductionData): DayEquipment[] {
-  return (day.equipment ?? []).filter(ref => !data.equipment.some(item => item.id === ref.equipmentId));
+export function missingDayEquipment(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayEquipment[] {
+  return equipmentRefsForDay(day, data, scenes).filter(ref => !data.equipment.some(item => item.id === ref.equipmentId));
 }
-export function locationsForDay(day: ShootDay, data: ProductionData): (RentalLocation & { quantity: number })[] {
-  return (day.locationRentals ?? []).flatMap(ref => {
+export function locationsForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): (RentalLocation & { quantity: number })[] {
+  return locationRefsForDay(day, data, scenes).flatMap(ref => {
     const location = (data.locations ?? []).find(location => location.id === ref.locationId);
     return location ? [{ ...location, quantity: ref.quantity }] : [];
   });
 }
-export function missingDayLocations(day: ShootDay, data: ProductionData): DayLocationRental[] {
-  return (day.locationRentals ?? []).filter(ref => !(data.locations ?? []).some(location => location.id === ref.locationId));
+export function missingDayLocations(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayLocationRental[] {
+  return locationRefsForDay(day, data, scenes).filter(ref => !(data.locations ?? []).some(location => location.id === ref.locationId));
+}
+export function setSceneResources(data: ProductionData, sceneId: string, patch: Partial<Omit<SceneResources, 'sceneId'>>): ProductionData {
+  const existing = data.sceneResources?.find(ref => ref.sceneId === sceneId);
+  const next = { ...existing, ...patch, sceneId };
+  return { ...data, sceneResources: existing ? (data.sceneResources ?? []).map(ref => ref.sceneId === sceneId ? next : ref)
+    : [...(data.sceneResources ?? []), next] };
+}
+export function removeSceneResources(data: ProductionData, sceneId: string): ProductionData {
+  return { ...data, sceneResources: (data.sceneResources ?? []).filter(ref => ref.sceneId !== sceneId) };
+}
+export function sceneResourceWarnings(project: Project, ref: SceneResources): string[] {
+  const data = project.production ?? emptyProduction(); const warnings: string[] = [];
+  if (!project.blocks.some(block => block.id === ref.sceneId && block.type === 'scene')) warnings.push('Сцена назначения удалена или отсутствует. Назначения сохранены.');
+  const missing = [
+    ['актёров', ref.castIds?.filter(id => !data.roster.some(item => item.id === id)).length ?? 0],
+    ['участников группы', ref.crewIds?.filter(id => !data.crew.some(item => item.id === id)).length ?? 0],
+    ['оборудования', ref.equipment?.filter(item => !data.equipment.some(row => row.id === item.equipmentId)).length ?? 0],
+    ['локаций', ref.locationRentals?.filter(item => !(data.locations ?? []).some(row => row.id === item.locationId)).length ?? 0],
+  ] as const;
+  missing.forEach(([label, count]) => { if (count) warnings.push(`В каталоге отсутствует назначенных ${label}: ${count}. Ссылки сохранены; отсутствующие ресурсы не включены в расчёт.`); });
+  return warnings;
 }
 export const characterKey = (name: string) => name.replace(/\s*(?:\([^)]*\)\s*)+$/, '').replace(/\s+/g, ' ').trim().toLocaleUpperCase('ru');
 function unassignedCastId(character: string, data: ProductionData): string {
@@ -200,11 +257,12 @@ export function synchronizeProduction(project: Project): ProductionData {
   }
   return data;
 }
-export function castForDay(day: ShootDay, data: ProductionData, scenes: ProductionScene[]): CastMember[] {
-  const sceneIds = new Set(day.scenes.map(ref => ref.blockId));
-  const shotIds = new Set((day.shots ?? []).map(ref => ref.shotId));
-  const characters = new Set(scenes.filter(scene => sceneIds.has(scene.blockId) || scene.shotIds?.some(id => shotIds.has(id)))
-    .flatMap(scene => scene.characters));
+function castForScene(scene: ProductionScene, data: ProductionData): CastMember[] {
+  const ref = data.sceneResources?.find(ref => ref.sceneId === scene.blockId);
+  if (ref?.castIds !== undefined) return ref.castIds.flatMap(id => {
+    const member = data.roster.find(member => member.id === id); return member ? [member] : [];
+  });
+  const characters = new Set(scene.characters);
   const cast = data.roster.filter(member => characters.has(characterKey(member.character)));
   const represented = new Set(cast.map(member => characterKey(member.character)));
   for (const character of characters) {
@@ -212,11 +270,39 @@ export function castForDay(day: ShootDay, data: ProductionData, scenes: Producti
   }
   return cast;
 }
+export function castForDay(day: ShootDay, data: ProductionData, scenes: ProductionScene[]): CastMember[] {
+  const active = new Set(activeSceneIdsForDay(day, scenes));
+  return [...new Map(scenes.filter(scene => active.has(scene.blockId)).flatMap(scene => castForScene(scene, data))
+    .map(member => [member.id, member] as const)).values()];
+}
+export function crewForDay(day: ShootDay, data: ProductionData, scenes: ProductionScene[]): CrewMember[] {
+  const active = activeSceneIdsForDay(day, scenes);
+  if (!active.length) return data.crew;
+  const ids = new Set(active.flatMap(sceneId => data.sceneResources?.find(ref => ref.sceneId === sceneId)?.crewIds
+    ?? data.crew.map(member => member.id)));
+  return data.crew.filter(member => ids.has(member.id));
+}
+export function resourcesForScene(project: Project, sceneId: string) {
+  const data = project.production ?? emptyProduction();
+  const scene = productionScenes(project).find(scene => scene.blockId === sceneId);
+  const ref = data.sceneResources?.find(ref => ref.sceneId === sceneId) ?? { sceneId };
+  const warnings = sceneResourceWarnings(project, ref);
+  if (!scene) return { cast: [] as CastMember[], crew: [] as CrewMember[], equipment: [] as EquipmentItem[],
+    locations: [] as (RentalLocation & { quantity: number })[], warnings };
+  const crew = ref.crewIds === undefined ? data.crew : data.crew.filter(member => ref.crewIds!.includes(member.id));
+  const equipment = (ref.equipment ?? []).flatMap(selected => {
+    const item = data.equipment.find(item => item.id === selected.equipmentId); return item ? [{ ...item, quantity: selected.quantity }] : [];
+  });
+  const locations = (ref.locationRentals ?? []).flatMap(selected => {
+    const location = data.locations?.find(location => location.id === selected.locationId); return location ? [{ ...location, quantity: selected.quantity }] : [];
+  });
+  return { cast: castForScene(scene, data), crew, equipment, locations, warnings };
+}
 export function dayCost(day: ShootDay, data: ProductionData, scenes: ProductionScene[]) {
   const cast = castForDay(day, data, scenes).reduce((sum, item) => sum + item.rate, 0);
-  const crew = data.crew.reduce((sum, item) => sum + item.rate, 0);
-  const equipment = equipmentForDay(day, data).reduce((sum, item) => sum + item.rate * item.quantity, 0);
-  const locations = locationsForDay(day, data).reduce((sum, location) => sum + location.rate * location.quantity, 0);
+  const crew = crewForDay(day, data, scenes).reduce((sum, item) => sum + item.rate, 0);
+  const equipment = equipmentForDay(day, data, scenes).reduce((sum, item) => sum + item.rate * item.quantity, 0);
+  const locations = locationsForDay(day, data, scenes).reduce((sum, location) => sum + location.rate * location.quantity, 0);
   const additional = (data.budgetItems ?? []).filter(item => item.dayId === day.id).reduce((sum, item) => sum + item.quantity * item.rate, 0);
   return { cast, crew, equipment, locations, additional, total: cast + crew + equipment + locations + additional };
 }
@@ -289,8 +375,10 @@ export function getProductionStatistics(project: Project) {
     deletedShots: [...plannedShots].filter(id => !currentShotIds.has(id)).length,
     plannedShotDuration: shots.filter(shot => plannedShots.has(shot.shotId)).reduce((sum, shot) => sum + shot.duration, 0),
     cast: data.roster.length, crew: data.crew.length, equipmentCatalog: data.equipment.length, locationsCatalog: data.locations?.length ?? 0,
-    equipmentSelectedUnits: data.days.reduce((sum, day) => sum + equipmentForDay(day, data).reduce((n, item) => n + item.quantity, 0), 0),
-    locationRentalUnits: data.days.reduce((sum, day) => sum + locationsForDay(day, data).reduce((n, location) => n + location.quantity, 0), 0),
+    equipmentSelectedUnits: data.days.reduce((sum, day) => sum + equipmentForDay(day, data, scenes).reduce((n, item) => n + item.quantity, 0), 0),
+    locationRentalUnits: data.days.reduce((sum, day) => sum + locationsForDay(day, data, scenes).reduce((n, location) => n + location.quantity, 0), 0),
+    sceneResourceAssignments: data.sceneResources?.length ?? 0,
+    orphanSceneResourceAssignments: (data.sceneResources ?? []).filter(ref => !current.has(ref.sceneId)).length,
     totalHours: Math.round(data.days.reduce((sum, day) => sum + shiftHours(day.start, day.end), 0) * 100) / 100,
     lunchHours: Math.round(data.days.reduce((sum, day) => sum + getLunchHours(day), 0) * 100) / 100,
     workingHours: Math.round(data.days.reduce((sum, day) => sum + Math.max(0, shiftHours(day.start, day.end) - getLunchHours(day)), 0) * 100) / 100,
@@ -306,11 +394,27 @@ function uniqueIds(rows: Record<string, unknown>[]) {
   return rows.every(row => typeof row.id === 'string' && row.id.length > 0)
     && new Set(rows.map(row => row.id)).size === rows.length;
 }
+function validResourceIds(value: unknown): boolean {
+  return Array.isArray(value) && value.every(id => typeof id === 'string' && !!id) && new Set(value).size === value.length;
+}
+function validSceneResources(value: unknown): value is SceneResources[] {
+  return Array.isArray(value) && value.every(ref => record(ref) && typeof ref.sceneId === 'string' && !!ref.sceneId
+    && (ref.castIds === undefined || validResourceIds(ref.castIds)) && (ref.crewIds === undefined || validResourceIds(ref.crewIds))
+    && (ref.equipment === undefined || (Array.isArray(ref.equipment) && ref.equipment.every(item => record(item)
+      && typeof item.equipmentId === 'string' && !!item.equipmentId && amount(item.quantity))
+      && new Set(ref.equipment.map(item => item.equipmentId)).size === ref.equipment.length))
+    && (ref.locationRentals === undefined || (Array.isArray(ref.locationRentals) && ref.locationRentals.every(item => record(item)
+      && typeof item.locationId === 'string' && !!item.locationId && amount(item.quantity))
+      && new Set(ref.locationRentals.map(item => item.locationId)).size === ref.locationRentals.length)))
+    && new Set(value.map(ref => ref.sceneId)).size === value.length;
+}
 export function validateProduction(value: unknown): ProductionData {
   if (!record(value) || !['days', 'roster', 'crew', 'equipment'].every(key => Array.isArray(value[key])))
     throw new Error('Повреждены данные съёмочного плана.');
   const { days, roster, crew, equipment } = value as unknown as ProductionData;
   const locations = (value.locations === undefined ? [] : value.locations) as unknown;
+  const sceneResources = value.sceneResources === undefined ? [] : value.sceneResources;
+  if (!validSceneResources(sceneResources)) throw new Error('Повреждены назначения съёмочных ресурсов на сцены.');
   const budgetItems = validateBudgetItems(value.budgetItems === undefined ? [] : value.budgetItems);
   const actualExpenses = validateActualExpenses(value.actualExpenses === undefined ? [] : value.actualExpenses);
   if (new Set([...budgetItems, ...actualExpenses].map(row => row.id)).size !== budgetItems.length + actualExpenses.length)
@@ -323,6 +427,8 @@ export function validateProduction(value: unknown): ProductionData {
       ids.add(ref.blockId as string); return true;
     }) && record(day.callOverrides) && Object.values(day.callOverrides).every(v => typeof v === 'string')
     && (day.lunch === undefined || (record(day.lunch) && strings(day.lunch, ['start', 'end', 'notes'])))
+    && (day.equipmentMode === undefined || ['day', 'scenes'].includes(day.equipmentMode))
+    && (day.locationRentalsMode === undefined || ['day', 'scenes'].includes(day.locationRentalsMode))
     && (day.equipment === undefined || (Array.isArray(day.equipment)
       && day.equipment.every(ref => record(ref) && typeof ref.equipmentId === 'string' && !!ref.equipmentId && amount(ref.quantity))
       && new Set(day.equipment.map(ref => ref.equipmentId)).size === day.equipment.length))
@@ -343,7 +449,8 @@ export function validateProduction(value: unknown): ProductionData {
     || ![roster, crew, equipment].every(rows => uniqueIds(rows as unknown as Record<string, unknown>[]))
     || new Set([...roster, ...crew].map(row => row.id)).size !== roster.length + crew.length)
     throw new Error('Повреждены дни, участники или оборудование съёмочного плана.');
-  return initializeProductionEquipment({ ...structuredClone(value) as unknown as ProductionData, budgetItems, actualExpenses });
+  return initializeProductionEquipment({ ...structuredClone(value) as unknown as ProductionData, budgetItems, actualExpenses,
+    sceneResources: structuredClone(sceneResources) });
 }
 
 export interface ProductionSection { heading: string; rows: string[][] }
@@ -387,7 +494,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
         })] });
       sections.push({ heading: 'Хронометраж выбранных кадров', rows: [['Суммарная длительность, секунд', String(getDayShotDuration(day, shots))]] });
     }
-    const rentals = locationsForDay(day, data);
+    const rentals = locationsForDay(day, data, scenes);
     sections.push({ heading: 'Арендованные локации', rows: mode === 'calls'
       ? [['Наименование', 'Адрес'], ...rentals.map(location => [location.name, location.address])]
       : [['Наименование / адрес', 'Единиц аренды', '₽ / единицу', 'Стоимость'], ...rentals.map(location =>
@@ -396,12 +503,14 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       sections.push({ heading: 'Актёры', rows: [['Персонаж', 'Актёр', 'Вызов', 'Контакт'],
         ...castForDay(day, data, scenes).map(member => [member.character, member.actor || 'Не назначен', day.callOverrides[member.id] ?? (member.call || day.start), member.contact])] });
       sections.push({ heading: 'Группа', rows: [['Должность', 'Имя', 'Вызов', 'Контакт'],
-        ...data.crew.map(member => [member.role, member.name, day.callOverrides[member.id] ?? (member.call || day.start), member.contact])] });
-      sections.push({ heading: 'Оборудование', rows: [['Наименование', 'Количество'], ...equipmentForDay(day, data).map(item => [item.name, String(item.quantity)])] });
+        ...crewForDay(day, data, scenes).map(member => [member.role, member.name, day.callOverrides[member.id] ?? (member.call || day.start), member.contact])] });
+      sections.push({ heading: 'Оборудование', rows: [['Наименование', 'Количество'], ...equipmentForDay(day, data, scenes).map(item => [item.name, String(item.quantity)])] });
       if (day.callNotes) sections.push({ heading: 'Указания для группы', rows: [[day.callNotes]] });
     } else {
       sections.push({ heading: 'Оборудование смены', rows: [['Наименование', 'Количество', '₽ / единицу', 'Стоимость'],
-        ...equipmentForDay(day, data).map(item => [item.name, String(item.quantity), currency(item.rate), currency(item.rate * item.quantity)])] });
+        ...equipmentForDay(day, data, scenes).map(item => [item.name, String(item.quantity), currency(item.rate), currency(item.rate * item.quantity)])] });
+      sections.push({ heading: 'Группа смены', rows: [['Должность', 'Имя', 'Ставка'],
+        ...crewForDay(day, data, scenes).map(member => [member.role, member.name, currency(member.rate)])] });
       const cost = dayCost(day, data, scenes);
       sections.push({ heading: 'Дополнительные статьи смены', rows: [['Статья / категория', 'Количество', '₽ / единицу', 'Стоимость / примечания'],
         ...(data.budgetItems ?? []).filter(item => item.dayId === day.id).map(item => [
@@ -415,16 +524,23 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       sections.push({ heading: 'План и факт смены', rows: [['План', currency(actualDay.planned)], ['Факт', currency(actualDay.actual)],
         ['Оплачено', currency(actualDay.paid)], ['Не оплачено', currency(actualDay.unpaid)], ['Отклонение (факт − план)', currency(actualDay.variance)]] });
     }
-    const missing = missingDayEquipment(day, data);
+    const missing = missingDayEquipment(day, data, scenes);
     if (missing.length) sections.push({ heading: 'Требует уточнения', rows: [[`Из каталога удалено назначенных позиций оборудования: ${missing.length}. Они не включены в стоимость.`]] });
-    const missingLocations = missingDayLocations(day, data);
+    const missingLocations = missingDayLocations(day, data, scenes);
     if (missingLocations.length) sections.push({ heading: 'Требует уточнения', rows: [[`Из каталога удалено арендованных локаций: ${missingLocations.length}. Они не включены в стоимость.`]] });
+    const resourceWarnings = activeSceneIdsForDay(day, scenes).flatMap(sceneId => {
+      const ref = data.sceneResources?.find(ref => ref.sceneId === sceneId);
+      return ref ? sceneResourceWarnings(project, ref) : [];
+    });
+    if (resourceWarnings.length) sections.push({ heading: 'Назначения сцен: требует уточнения', rows: [...new Set(resourceWarnings)].map(message => [message]) });
   });
   if (mode === 'schedule') {
-    sections.push({ heading: 'Состав и ставки актёров', rows: [['Персонаж', 'Актёр', '₽ / смена'],
-      ...data.roster.map(member => [member.character, member.actor || 'Не назначен', currency(member.rate)])] });
+    const selectedCast = [...new Map(data.days.flatMap(day => castForDay(day, data, scenes)).map(member => [member.id, member] as const)).values()];
+    const selectedCrew = [...new Map(data.days.flatMap(day => crewForDay(day, data, scenes)).map(member => [member.id, member] as const)).values()];
+    sections.push({ heading: 'Выбранные актёры и ставки', rows: [['Персонаж', 'Актёр', '₽ / смена'],
+      ...selectedCast.map(member => [member.character, member.actor || 'Не назначен', currency(member.rate)])] });
     sections.push({ heading: 'Съёмочная группа и ставки', rows: [['Должность', 'Имя', '₽ / смена'],
-      ...data.crew.map(member => [member.role, member.name, currency(member.rate)])] });
+      ...selectedCrew.map(member => [member.role, member.name, currency(member.rate)])] });
     const knownDays = new Set(data.days.map(day => day.id));
     sections.push({ heading: 'Дополнительные статьи проекта без смены', rows: [['Статья / категория', 'Количество', '₽ / единицу', 'Стоимость / примечания'],
       ...(data.budgetItems ?? []).filter(item => item.dayId === null || !knownDays.has(item.dayId)).map(item => [
@@ -437,7 +553,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       ['Оборудование', currency(budget.equipment)], ['Аренда локаций', currency(budget.locations)], ['Дополнительные статьи', currency(budget.additional)], ['Итого по проекту', currency(budget.total)],
       ['Фактические расходы', currency(financials!.actual.total)], ['Оплачено', currency(financials!.actual.paid)], ['Не оплачено', currency(financials!.actual.unpaid)],
       ['Отклонение (факт − план)', currency(financials!.actual.variance)],
-      ['Основа расчёта', 'Автоматические ставки актёров, группы, выбранного оборудования и аренды плюс дополнительные статьи сметы. Проектные статьи без смены учитываются один раз. Оплата отмечается вручную.']] });
+      ['Основа расчёта', 'Назначения актёров и группы объединяются без повторов внутри смены. У наследуемого оборудования и аренды берётся максимальное количество по сценам. Явные назначения смены имеют приоритет. Дополнительные проектные статьи учитываются один раз. Оплата отмечается вручную.']] });
     if (financials!.warnings.length) sections.push({ heading: 'Требует уточнения', rows: financials!.warnings.map(message => [message]) });
   }
   return { title: mode === 'calls' ? 'Вызывной лист' : 'Календарно-постановочный план', subtitle: project.title, sections };

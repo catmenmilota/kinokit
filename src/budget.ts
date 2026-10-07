@@ -1,5 +1,5 @@
 import type { Project } from './domain';
-import { dayCost, emptyProduction, productionScenes } from './production';
+import { dayCost, emptyProduction, productionScenes, sceneResourceWarnings } from './production';
 
 export const BUDGET_CATEGORIES: Record<string, string> = {
   cast: 'Актёры', crew: 'Съёмочная группа', equipment: 'Оборудование', locations: 'Аренда локаций',
@@ -76,6 +76,7 @@ export function getBudgetSummary(project: Project) {
   });
   const warnings = [...items, ...expenses].filter(row => row.dayId !== null && !dayIds.has(row.dayId)).map(row =>
     `«${row.name || 'Без названия'}»: связанная смена удалена или отсутствует. Сумма сохранена в расходах проекта без смены.`);
+  for (const ref of data.sceneResources ?? []) warnings.push(...sceneResourceWarnings(project, ref));
   return { planned, actual: { total: actualTotal, paid, unpaid: actualTotal - paid, variance: actualTotal - planned.total }, categories, days,
     project: { planned: projectPlanned, actual: projectActual, paid: projectPaid, unpaid: projectActual - projectPaid, variance: projectActual - projectPlanned }, warnings };
 }

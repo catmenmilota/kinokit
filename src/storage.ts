@@ -1,12 +1,40 @@
 import { validateProject, type Project } from './domain';
 export const STORAGE_KEY = 'kinokit.project.v1';
+export const PROJECTS_KEY = 'kinokit.projects.v1';
+interface ProjectLibrary { version: 1; activeId: string | null; projects: Project[] }
+function readLibrary(): ProjectLibrary {
+  const raw = localStorage.getItem(PROJECTS_KEY);
+  if (!raw) {
+    const legacy = localStorage.getItem(STORAGE_KEY);
+    const project = legacy ? validateProject(JSON.parse(legacy)) : null;
+    return { version: 1, activeId: project?.id ?? null, projects: project ? [project] : [] };
+  }
+  const value = JSON.parse(raw) as ProjectLibrary;
+  if (!value || value.version !== 1 || !Array.isArray(value.projects)
+    || (value.activeId !== null && typeof value.activeId !== 'string')) throw new Error('Повреждён список проектов.');
+  const projects = value.projects.map(validateProject);
+  if (new Set(projects.map(project => project.id)).size !== projects.length
+    || (value.activeId !== null && !projects.some(project => project.id === value.activeId))) throw new Error('Повреждён список проектов.');
+  return { version: 1, activeId: value.activeId, projects };
+}
+export function listProjects(): Project[] {
+  try { return readLibrary().projects.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
+  catch { throw new Error('Не удалось прочитать список проектов. Сохранённые данные не изменены.'); }
+}
 export function loadProject(): Project | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? validateProject(JSON.parse(raw)) : null;
-  } catch { throw new Error('Не удалось прочитать локальный проект. Импортируйте сохранённый файл .kinokit.'); }
+    const library = readLibrary();
+    return library.projects.find(project => project.id === library.activeId) ?? library.projects[0] ?? null;
+  } catch { throw new Error('Не удалось прочитать локальные проекты. Сохранённые данные не изменены.'); }
 }
 export function saveProject(project: Project): void {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(project)); }
-  catch { throw new Error('Автосохранение недоступно: хранилище браузера заполнено или заблокировано. Экспортируйте проект в файл.'); }
+  try {
+    const library = readLibrary();
+    const next = validateProject(project);
+    const index = library.projects.findIndex(item => item.id === next.id);
+    if (index < 0) library.projects.push(next); else library.projects[index] = next;
+    library.activeId = next.id;
+    localStorage.setItem(PROJECTS_KEY, JSON.stringify(library));
+  }
+  catch { throw new Error('Не удалось сохранить проект: хранилище заполнено, заблокировано или данные повреждены. Экспортируйте текущую работу в .kinokit.'); }
 }
