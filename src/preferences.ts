@@ -12,7 +12,7 @@ export interface EditorPreferences {
 const types = Object.keys(BLOCK_LABELS) as BlockType[];
 const tabNext: Record<BlockType, BlockType> = { scene:'participants', participants:'action', action:'character', character:'parenthetical', parenthetical:'dialogue', dialogue:'parenthetical', lyrics:'parenthetical', title:'action', transition:'scene', note:'action', textnote:'action' };
 export const DEFAULT_PREFERENCES: EditorPreferences = {
-  themePreset:'kinokit', density:'comfortable', highlightActiveLine:false, highlightBlocks:false, showSceneNumbers:true,
+  themePreset:'notebook', density:'comfortable', highlightActiveLine:false, highlightBlocks:false, showSceneNumbers:true,
   showDialogueNumbers:false, navigatorPreview:true, navigatorLines:2, autocompleteCharacters:true, emptyCharacterSuggestions:true,
   autoParenthetical:false, typographyEllipsis:true, typographyQuotes:true, readingWpm:130, wordGoal:1000,
   transitions:Object.fromEntries(types.map(type => [type, { enter:NEXT_BLOCK_TYPE[type], emptyEnter:NEXT_BLOCK_TYPE[type], tab:tabNext[type], emptyTab:tabNext[type] }])) as Record<BlockType, BlockTransitions>,
@@ -29,7 +29,7 @@ export function getPreferences(): EditorPreferences {
     for (const key of Object.keys(result) as (keyof EditorPreferences)[]) {
       if (typeof result[key] === 'boolean' && typeof raw[key] === 'boolean') Object.assign(result, { [key]:raw[key] });
     }
-    if (raw.themePreset === 'kit-scenarist' || raw.themePreset === 'notebook') result.themePreset = raw.themePreset;
+    if (raw.themePreset === 'kinokit' || raw.themePreset === 'kit-scenarist' || raw.themePreset === 'notebook') result.themePreset = raw.themePreset;
     if (raw.density === 'compact') result.density = raw.density;
     for (const [key, min, max] of [['navigatorLines',1,5],['readingWpm',60,400],['wordGoal',100,100000]] as const) {
       if (Number.isInteger(raw[key]) && raw[key] >= min && raw[key] <= max) result[key] = raw[key];

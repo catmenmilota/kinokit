@@ -129,3 +129,5 @@ Editorfindreplace явнаякнопка/CtrlF/H case/wholeword/highlight/f3 rep
 Новая личная тема notebook «KinoKIT · киноблокнот» (preferences сохранение/валидация, Settings dropdown). notebook-theme.css после mobile.css screen-only app-scoped dark/cream tokens, paperdot вокруг листа, wobblycards/hardshadows; screenplay geometry/export неизменны. Пересняты все9landingPNG syntheticБелыйберег isolatedEdge сlightnotebook, cursorspresence fixture. Logo App anchor кlanding: immediate localdraftsave, pending shared tick + guardconflict/unsent передhashclear. TSnoEmit безbuild/tests.
 
 Characters scrollfix: directchild fixedheight flexmain теперь flex1/minheight0/overflow-y:auto на .app .characters-panel, общийscrollанкеты+stickyкаталог, mobilepadding/safearea. Ранее высокийgrid выходил за main overflowhidden. Безбраузерного/автотестирования.
+
+По поручению пользователя DEFAULT_PREFERENCES.themePreset теперь notebook. Чтение настроек явно принимает все3preset включая kinokit, чтобы сохранить прежний выбор при новомdefault. resetPreferences выбирает notebook. Светлый/тёмныйрежим независим.
