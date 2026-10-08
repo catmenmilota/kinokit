@@ -1,4 +1,6 @@
 @media screen {
+  .app a.brand {text-decoration:none;color:inherit}
+  .app a.brand:focus-visible {outline:2px solid var(--accent);outline-offset:4px;border-radius:12px}
   :root[data-preset=kit-scenarist] {
     --accent:#83b9ff;--accent-fill:#347ed5;--accent-text:#fff;
     --accent-soft:#243e61;--focus-ring:#93c5fd;

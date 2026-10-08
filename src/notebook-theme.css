@@ -1,0 +1,90 @@
+/* Interface-only sketchbook preset: screenplay geometry and printed documents are unchanged. */
+@media screen {
+  :root[data-preset=notebook] .app {
+    --surface-base:#080d11; --surface-sidebar:#10191d; --surface-panel:#162127;
+    --surface-input:#0d171c; --surface-hover:#24373d;
+    --border-color:#71848d; --border-subtle:#455960;
+    --text-primary:#f4f0e6; --text-muted:#bfcacc;
+    --accent:#70d9e4; --accent-fill:#49c5d6; --accent-text:#09262c;
+    --accent-soft:#193f46; --focus-ring:#92e4ec;
+    --warning:#f2cd83; --danger:#ffb4ad; --success:#a1d9b4;
+    --notebook-shadow:#020609; --notebook-dot:#667e872b;
+    --notebook-sticker:#233f43;
+    background:var(--surface-base); color:var(--text-primary);
+  }
+  :root[data-preset=notebook][data-theme=light] .app {
+    --surface-base:#f5f1e7; --surface-sidebar:#fffdf5; --surface-panel:#fffdf8;
+    --surface-input:#fffefb; --surface-hover:#ebe6d9;
+    --border-color:#657172; --border-subtle:#b2b6a9;
+    --text-primary:#263338; --text-muted:#4c6065;
+    --accent:#066876; --accent-fill:#49c5d6; --accent-text:#082b31;
+    --accent-soft:#d7f0ed; --focus-ring:#087e8b;
+    --warning:#825300; --danger:#a3323d; --success:#256044;
+    --notebook-shadow:#263338; --notebook-dot:#77848030;
+    --notebook-sticker:#fff0be;
+  }
+  :root[data-preset=notebook] .app :is(.main,.topbar,.sidebar,.inspector,.toolbar,.statusbar) {
+    color:var(--text-primary); background:var(--surface-base); border-color:var(--border-subtle);
+  }
+  :root[data-preset=notebook] .app :is(.topbar,.sidebar,.inspector) { background:var(--surface-sidebar); }
+  :root[data-preset=notebook] .app .topbar { border-bottom:2px solid var(--border-color); box-shadow:none; }
+  :root[data-preset=notebook] .app .sidebar { border-right:2px solid var(--border-subtle); }
+  :root[data-preset=notebook] .app .brand-mark {
+    border:2px solid var(--text-primary); border-radius:16px 12px 18px 10px;
+    box-shadow:2px 2px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app .brand b { color:var(--text-primary); font-weight:800; }
+  :root[data-preset=notebook] .app .brand b span { color:var(--accent); }
+  :root[data-preset=notebook] .app .editor-heading h1 { font-weight:750; }
+  :root[data-preset=notebook] .app :is(.eyebrow,.nav-group-label) { color:var(--text-muted); }
+  :root[data-preset=notebook] .app :is(.scene-preview,.add-scene,.new-block) { color:var(--text-muted); }
+  :root[data-preset=notebook] .app .save-indicator {
+    background:var(--notebook-sticker); color:var(--text-primary);
+    border:1px solid var(--border-color); border-radius:15px 7px 13px 8px;
+    box-shadow:2px 2px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app .sidebar nav button { border-radius:12px 9px 14px 8px; }
+  :root[data-preset=notebook] .app :is(.sidebar nav button.current,.scene.selected,.quick-types .current) {
+    background:var(--accent-soft); color:var(--accent);
+    border:1px solid var(--border-color); box-shadow:2px 2px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app .sidebar nav button.current::before { display:none; }
+  :root[data-preset=notebook] .app .toolbar {
+    background:var(--surface-panel); border:2px solid var(--border-color);
+    border-radius:18px 12px 16px 10px; box-shadow:3px 3px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app :is(.outline-button,.gold-button,.dev-primary,.dev-secondary,.director-primary,.director-secondary) {
+    border:1px solid var(--border-color); border-radius:14px 10px 16px 9px;
+    box-shadow:2px 2px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app :is(.gold-button,.dev-primary,.director-primary) {
+    background:var(--accent-fill); color:var(--accent-text); border-color:var(--text-primary);
+  }
+  :root[data-preset=notebook] .app :is(.dev-sheet,.scene-card,.character-card,.stat-card,.type-stats,.director-scene,.director-columns,.sharing-card,.home-current,.home-library,.home-onboarding,.shooting-take,.shooting-add,.shooting-backlog,.shooting-days article,.shooting-metrics article,.production-panel section) {
+    background:var(--surface-panel)!important; color:var(--text-primary)!important;
+    border:1px solid var(--border-color)!important; border-radius:20px 14px 22px 12px;
+    box-shadow:3px 3px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app :is(input:not([type=checkbox]):not([type=radio]):not([type=color]),textarea,select) {
+    background:var(--surface-input)!important; color:var(--text-primary)!important; border-color:var(--border-color)!important;
+  }
+  :root[data-preset=notebook] .app .project-name input { background:transparent!important; }
+  :root[data-preset=notebook] .app .page-scroll {
+    background-color:var(--surface-base);
+    background-image:radial-gradient(var(--notebook-dot) .8px,transparent .8px);
+    background-size:18px 18px;
+  }
+  :root[data-preset=notebook] .app .screenplay { box-shadow:4px 4px 0 var(--notebook-shadow),0 0 0 1px var(--border-color); }
+  :root[data-preset=notebook] .app .screenplay textarea { background:transparent!important; color:inherit!important; }
+  :root[data-preset=notebook] .app :is(.dropdown,.autocomplete,.toast) {
+    background:var(--surface-panel); color:var(--text-primary); border:1px solid var(--border-color);
+    border-radius:14px 10px 16px 9px; box-shadow:3px 3px 0 var(--notebook-shadow);
+  }
+  :root[data-preset=notebook] .app :is(button,input,textarea,select,a,summary):focus-visible {
+    outline:2px solid var(--focus-ring); outline-offset:3px;
+  }
+  @media(max-width:850px) {
+    :root[data-preset=notebook] .app :is(.toolbar,.save-indicator,.screenplay,.dev-sheet,.sharing-card,.home-current,.home-library,.home-onboarding,.shooting-take,.shooting-add,.shooting-backlog,.shooting-days article,.shooting-metrics article,.production-panel section) { box-shadow:1px 2px 0 var(--notebook-shadow); }
+    :root[data-preset=notebook] .app .page-scroll { background-size:22px 22px; }
+  }
+}

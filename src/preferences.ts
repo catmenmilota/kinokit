@@ -3,7 +3,7 @@ import { BLOCK_LABELS, NEXT_BLOCK_TYPE, type BlockType } from './domain';
 
 export interface BlockTransitions { enter: BlockType; emptyEnter: BlockType; tab: BlockType; emptyTab: BlockType }
 export interface EditorPreferences {
-  themePreset: 'kinokit' | 'kit-scenarist'; density: 'comfortable' | 'compact';
+  themePreset: 'kinokit' | 'kit-scenarist' | 'notebook'; density: 'comfortable' | 'compact';
   highlightActiveLine: boolean; highlightBlocks: boolean; showSceneNumbers: boolean; showDialogueNumbers: boolean;
   navigatorPreview: boolean; navigatorLines: number; autocompleteCharacters: boolean; emptyCharacterSuggestions: boolean;
   autoParenthetical: boolean; typographyEllipsis: boolean; typographyQuotes: boolean; readingWpm: number; wordGoal: number;
@@ -29,7 +29,7 @@ export function getPreferences(): EditorPreferences {
     for (const key of Object.keys(result) as (keyof EditorPreferences)[]) {
       if (typeof result[key] === 'boolean' && typeof raw[key] === 'boolean') Object.assign(result, { [key]:raw[key] });
     }
-    if (raw.themePreset === 'kit-scenarist') result.themePreset = raw.themePreset;
+    if (raw.themePreset === 'kit-scenarist' || raw.themePreset === 'notebook') result.themePreset = raw.themePreset;
     if (raw.density === 'compact') result.density = raw.density;
     for (const [key, min, max] of [['navigatorLines',1,5],['readingWpm',60,400],['wordGoal',100,100000]] as const) {
       if (Number.isInteger(raw[key]) && raw[key] >= min && raw[key] <= max) result[key] = raw[key];
