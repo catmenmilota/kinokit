@@ -90,6 +90,9 @@ async function permission(req, room) {
     if (account && account.id === room.ownerAccountId) return { permission: 'owner', credential: account.id };
     const member = account && (room.members || []).find(item => item.accountId === account.id);
     if (member) return { permission: member.permission, credential: account.id };
+    const saved = account && (await auth.availableProjects(req)).find(item => item.roomId === room.roomId);
+    const savedLink = saved && room.links.find(item => item.linkId === saved.linkId);
+    if (savedLink) return { permission: savedLink.permission, scopes: savedLink.permission === 'view' ? savedLink.scopes : undefined, credential: savedLink.linkId };
     throw problem(401, 'Для доступа нужна действующая ссылка или разрешённая учётная запись.');
   }
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
@@ -159,13 +162,20 @@ const server = createServer(async (req, res) => {
       const account = await auth.account(req);
       if (!account) throw problem(401, 'Войдите, чтобы увидеть серверные проекты.');
       const inventory = await roomInventory(directory);
+      const available = await auth.availableProjects(req);
       const projects = inventory.rooms.flatMap(({ room }) => {
         const member = (room.members || []).find(item => item.accountId === account.id);
-        const access = room.ownerAccountId === account.id ? 'owner' : member?.permission;
+        const saved = available.find(item => item.roomId === room.roomId);
+        const link = saved && room.links.find(item => item.linkId === saved.linkId);
+        const direct = room.ownerAccountId === account.id ? 'owner' : member?.permission;
+        const access = direct || link?.permission;
         if (!access) return [];
+        const scopes = !direct && link?.permission === 'view' ? link.scopes : undefined;
+        const project = projectForAccess(room.project, scopes);
         return [{ roomId: room.roomId, title: room.project.title, updatedAt: room.project.updatedAt, permission: access,
-          sceneCount: room.project.blocks.filter(block => block.type === 'scene').length,
-          dayCount: Array.isArray(room.project.production?.days) ? room.project.production.days.length : 0 }];
+          source: direct ? (access === 'owner' ? 'owned' : 'member') : 'link', ...(scopes ? { scopes } : {}),
+          sceneCount: project.blocks.filter(block => block.type === 'scene').length,
+          dayCount: Array.isArray(project.production?.days) ? project.production.days.length : 0 }];
       }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
       send(res, 200, { projects });
       return;
@@ -211,7 +221,7 @@ const server = createServer(async (req, res) => {
       send(res, 201, { ...snapshot(room, { permission: 'owner' }), ownerToken });
       return;
     }
-    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members|presence)(?:\/([A-Za-z0-9_-]{8,80}))?)?$/.exec(path);
+    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members|presence|bookmark)(?:\/([A-Za-z0-9_-]{8,80}))?)?$/.exec(path);
     if (!route) throw problem(404, 'Адрес не найден.');
     const [, roomId, collection, linkId] = route;
     // Read mutation bodies before holding the room queue, so slow uploads do not block other clients.
@@ -219,6 +229,14 @@ const server = createServer(async (req, res) => {
     await serial(roomId, async () => {
       const room = await readRoom(roomId);
       const access = await permission(req, room);
+      if (collection === 'bookmark' && !linkId && req.method === 'POST') {
+        const account = await auth.account(req);
+        if (!account) throw problem(401, 'Войдите, чтобы сохранить проект в «Доступные мне».');
+        const link = room.links.find(item => item.linkId === access.credential);
+        if (link) await auth.rememberProject(req, roomId, link.linkId);
+        send(res, 204);
+        return;
+      }
       if (collection === 'presence') {
         if (!linkId && req.method === 'GET') { send(res, 200, { peers: presence.list(room, access.scopes) }); return; }
         if (!linkId && req.method === 'POST') {

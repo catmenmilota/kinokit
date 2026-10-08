@@ -115,3 +115,5 @@ projectMerge.ts conservative3way base/local/remote. Recursive fields, stableIDar
 
 
 Лендинг дополнен public/landing/mobile-editor.png/mobile-menu.png/collaboration.png: изолированный Edge профиль, синтетический Белый берег, presence fixture через routemock только для иллюстрации интерфейса, не проверка двух реальных клиентов. Phone mockup nativeCSS, captions demonstration. DevserverVite запущен на127.0.0.1:5173, безbuild.
+
+Доступные мне: auth.availableProjects/rememberProject persistedaccount refs roomId/linkId, безсохранения bearer; POST rooms/id/bookmark проверяет cookie+capability и идемпотентен, roomqueue исключает raceсrevocation. App/Reader useRememberSharedProject реагирует наaccountid/access, втомчислеloginвоткрытомпроекте, errorsvisible+retry. Permission cookie послеowner/member разрешает bookmarkтолькоактивноголинка соscopes. GETprojects включаетsavedlinks metadataпоprojection, revokedexcluded. Однапоследняяоткрытаяссылкаперепроект account, безunionправ; Home sharedfilter+badges. Node syntax+TSonly безтестов/build.

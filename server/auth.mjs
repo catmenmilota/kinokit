@@ -92,6 +92,23 @@ export async function createAuth(directory, saveJson) {
     return { user: publicAccount(account) };
   }
   return {
+    async availableProjects(req) {
+      const account = await session(req);
+      return account?.availableProjects || [];
+    },
+    async rememberProject(req, roomId, linkId) {
+      const account = await session(req);
+      if (!account) throw problem(401, 'Войдите, чтобы сохранить проект в «Доступные мне».');
+      await serial(async () => {
+        const current = data.accounts.find(item => item.id === account.id && !item.disabled);
+        if (!current) throw problem(401, 'Учётная запись отключена.');
+        const existing = current.availableProjects || [];
+        if (existing.some(item => item.roomId === roomId && item.linkId === linkId)) return;
+        if (!existing.some(item => item.roomId === roomId) && existing.length >= 10000) throw problem(400, 'Достигнут лимит сохранённых проектов.');
+        const availableProjects = [...existing.filter(item => item.roomId !== roomId), { roomId, linkId }];
+        await persist({ ...data, accounts: data.accounts.map(item => item.id === current.id ? { ...item, availableProjects } : item) });
+      });
+    },
     async requireAdmin(req) {
       const account = await session(req);
       if (!account || account.role !== 'admin') throw problem(403, 'Доступно только администратору.');

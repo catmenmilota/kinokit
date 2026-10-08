@@ -15,7 +15,7 @@ export function useGuestIdentity(access?: Access) {
     try { localStorage.setItem('kinokit.presence-name', next); } catch { /* Session name still works. */ }
   };
   useEffect(() => { setConfirmed(false); }, [access?.roomId]);
-  return { prompt, confirm, name: account?.name || account?.email || name || 'Гость', access: loading || prompt ? undefined : access };
+  return { prompt, confirm, accountId: account?.id, name: account?.name || account?.email || name || 'Гость', access: loading || prompt ? undefined : access };
 }
 
 export default function GuestIdentity({ onConfirm }: { onConfirm: (name: string) => void }) {
