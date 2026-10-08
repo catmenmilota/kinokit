@@ -19,6 +19,10 @@ function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d={diagonal?'M6 18 18 6M6 6h12v12':'M4 12h15m-6-6 6 6-6 6'} stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>;
 }
 
+function Scribble({ className = '' }: { className?: string }) {
+  return <svg className={className} viewBox="0 0 180 60" fill="none" aria-hidden="true"><path d="M5 34c30-27 42 30 68 6s32-24 51-3 30 4 50-18M155 18l20-1-5 20" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+
 function Preview({ src, alt, label, onOpen, hero = false }: { src: string; alt: string; label: string; onOpen: () => void; hero?: boolean }) {
   const [unavailable, setUnavailable] = useState(false);
   return <figure className={`landing-preview${hero?' landing-preview-hero':''}`}>
@@ -29,13 +33,20 @@ function Preview({ src, alt, label, onOpen, hero = false }: { src: string; alt: 
 }
 
 const features = [
-  { number: '01', title: 'Сценарий', text: 'Пишите в непрерывном или постраничном редакторе. Автодополняйте персонажей, объединяйте блоки Backspace и обсуждайте выделенный текст.', detail: 'Текст → сцены' },
+  { number: '01', title: 'Сценарий', text: 'Пишите сплошным полотном или по страницам. Находите и заменяйте текст, автодополняйте имена, объединяйте блоки Backspace и обсуждайте выделенные реплики.', detail: 'Текст → сцены' },
   { number: '02', title: 'Режиссёрский сценарий', text: 'Разложите действие на кадры. Опишите план, камеру, звук и хронометраж, добавьте изображения раскадровки.', detail: 'Сцены → кадры' },
   { number: '03', title: 'Календарный план', text: 'Распределяйте сцены и кадры по съёмочным дням. Назначайте актёров, группу, оборудование и локации.', detail: 'Кадры → смены' },
   { number: '04', title: 'Вызывные листы', text: 'Время вызова — в начале листа, рядом с именами и контактами. Обед, расписание и ресурсы смены собраны в документ для команды.', detail: 'Смена → команда' },
   { number: '05', title: 'Смета и расходы', text: 'Сведите ставки ресурсов и дополнительные статьи. Вносите фактические расходы и сравнивайте их с планом.', detail: 'План → факт' },
-  { number: '07', title: 'Продакшен', text: 'Ведите журнал дублей, отмечайте зачёт и брак. Сравнивайте снятые кадры с КПП и готовьте монтажные листы с файлами и таймкодами.', detail: 'Съёмка → монтаж' },
-  { number: '06', title: 'Заметки и задачи', text: 'Сохраняйте идеи и ведите задачи на доске. Связывайте их со сценами и сменами, чтобы возвращаться к контексту.', detail: 'Идеи → действия' },
+  { number: '06', title: 'Продакшен', text: 'Ведите журнал дублей, отмечайте зачёт и брак. Сравнивайте снятые кадры с КПП и готовьте монтажные листы с файлами и таймкодами.', detail: 'Съёмка → монтаж' },
+  { number: '07', title: 'Персонажи', text: 'Соберите биографию, мотивацию, отношения и особенности героя. Переименуйте его в сценарии вне реплик, сохраняя историю версий.', detail: 'Имя → характер' },
+  { number: '08', title: 'Заметки и задачи', text: 'Сохраняйте идеи и ведите задачи на доске. Связывайте их со сценами и сменами, чтобы возвращаться к контексту.', detail: 'Идеи → действия' },
+];
+
+const productionPreviews = [
+  { key: 'shooting-log', label: 'Журнал съёмки', title: 'Каждый дубль на своём месте', text: 'Кадр, смена, оценка дубля, файл и таймкоды. Зафиксируйте результат, пока детали ещё свежи.', alt: 'Журнал съёмки KinoKIT с дублями демонстрационного проекта' },
+  { key: 'montage-sheet', label: 'Монтажные листы', title: 'Передайте монтажёру контекст', text: 'Отберите дубли по смене и оценке, добавьте примечания и выгрузите лист в CSV, Word или PDF.', alt: 'Монтажный лист KinoKIT с файлами, таймкодами и примечаниями' },
+  { key: 'schedule-progress', label: 'Выполнение КПП', title: 'Сверяйте план со снятым', text: 'Зачётные дубли закрывают кадры. Смотрите отставание, опережение и незакрытые кадры на выбранную дату.', alt: 'План и факт съёмок KinoKIT с выполнением кадров по сменам' },
 ];
 
 export default function LandingPage({ onOpen }: LandingPageProps) {
@@ -58,17 +69,22 @@ export default function LandingPage({ onOpen }: LandingPageProps) {
     <main id="landing-content">
       <section className="landing-hero landing-container">
         <div className="landing-hero-copy"><div className="landing-eyebrow"><span/>Рабочее пространство для кино</div>
-          <h1>История,<br/>которая станет<br/><span>кино.</span></h1>
-          <p className="landing-lead">От первой реплики до последней смены. Пишите сценарий, собирайте кадры и планируйте съёмки в одном пространстве.</p>
+          <h1>Ваша история.<br/>Ваше <span>кино.</span></h1>
+          <p className="landing-lead">Сначала — идея на полях. Потом — сценарий, кадры и съёмочная площадка. KinoKIT помогает собрать всё в один проект.</p>
           <button className="landing-primary" onClick={onOpen}>Открыть KinoKIT <Arrow/></button>
           <p className="landing-access-note">Локально — без аккаунта. Вместе — по ссылке.<br/>Регистрация аккаунта — по приглашению.</p>
         </div>
-        <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><div className="landing-preview-switch" role="group" aria-label="Превью инструментов">{(['editor','schedule','budget'] as const).map(key=><button key={key} aria-pressed={preview===key} onClick={()=>setPreview(key)}>{previews[key].label}</button>)}</div><Preview key={preview} src={`/landing/${preview}.png`} alt={previews[preview].alt} label={previews[preview].label} onOpen={onOpen} hero/><div className="landing-visual-caption"><span><i/> Реальный интерфейс. Ваша следующая история.</span><Whale/></div></div>
+        <div className="landing-hero-visual"><div className="landing-orbit" aria-hidden="true"/><span className="landing-sticker landing-hero-sticker" aria-hidden="true">Снято с идеи!</span><Scribble className="landing-hero-scribble"/><div className="landing-preview-switch" role="group" aria-label="Превью инструментов">{(['editor','schedule','budget'] as const).map(key=><button key={key} aria-pressed={preview===key} onClick={()=>setPreview(key)}>{previews[key].label}</button>)}</div><Preview key={preview} src={`/landing/${preview}.png`} alt={previews[preview].alt} label={previews[preview].label} onOpen={onOpen} hero/><div className="landing-visual-caption"><span><i/> Интерфейс KinoKIT · демонстрационный проект</span><Whale/></div></div>
       </section>
-      <div className="landing-route landing-container" aria-label="Этапы работы"><span>ИСТОРИЯ</span><span>Сценарий</span><Arrow/><span>Кадры</span><Arrow/><span>Смены</span><Arrow/><span>Расходы</span><span className="landing-route-end">ПРОИЗВОДСТВО</span></div>
+      <div className="landing-route landing-container" aria-label="Этапы работы"><span>ОДИН ПРОЕКТ</span><span>Сценарий</span><Arrow/><span>Кадры</span><Arrow/><span>Смены</span><Arrow/><span>Съёмка</span><Arrow/><span>Монтажный лист</span></div>
       <section id="landing-tools" className="landing-section landing-container">
         <div className="landing-section-heading"><div><p className="landing-eyebrow">ИНСТРУМЕНТЫ</p><h2>Всё начинается<br/>с хорошей истории.</h2></div><p>Переходите от текста к подготовке съёмок, сохраняя связь со сценами и кадрами.</p></div>
         <div className="landing-features">{features.map(feature=><article key={feature.number} className={`landing-feature landing-feature-${feature.number}`}><span className="landing-feature-number">{feature.number} / ИНСТРУМЕНТ</span><h3>{feature.title}</h3><p>{feature.text}</p>{feature.number==='01'&&<div className="landing-script-fragment" aria-hidden="true"><span>НАТ. МОРСКОЙ БЕРЕГ — РАССВЕТ</span><p>У берега покачивается лодка.<br/>История начинается здесь.</p><b>АННА</b><p>Берём курс на север.</p></div>}{feature.number==='03'&&<div className="landing-day-fragment" aria-hidden="true"><span>СМЕНА 01</span><strong>06:00 <span>→</span> 16:00</strong><div><i/><span>Морской берег</span><i/><span>Маяк</span></div></div>}<span className="landing-feature-detail">{feature.detail}<Arrow diagonal/></span></article>)}</div>
+      </section>
+      <section id="landing-production" className="landing-section landing-container">
+        <div className="landing-section-heading"><div><p className="landing-eyebrow">НА ПЛОЩАДКЕ И ПОСЛЕ</p><h2>Мотор. Снято.<br/><span className="landing-heading-mark">Записано.</span></h2></div><p>Продакшен продолжает план: связывайте фактические дубли с кадрами режиссёрского сценария и сменами КПП.</p></div>
+        <div className="landing-production-gallery">{productionPreviews.map((item,index)=><article className="landing-production-item" key={item.key}><div className="landing-production-copy"><span className="landing-sticker">{String(index+1).padStart(2,'0')} / {item.label}</span><h3>{item.title}</h3><p>{item.text}</p></div><Preview src={`/landing/${item.key}.png`} alt={item.alt} label={item.label} onOpen={onOpen}/></article>)}</div>
+        <p className="landing-gallery-note">Интерфейсы показаны на демонстрационном проекте. Файлы и таймкоды в журнале — записи о материале; видео загружать не требуется.</p>
       </section>
       <section id="landing-workflow" className="landing-section landing-workflow landing-container">
         <div className="landing-section-heading"><div><p className="landing-eyebrow">ОТ ТЕКСТА К ПЛОЩАДКЕ</p><h2>Держите план<br/>перед глазами.</h2></div><p>КПП помогает распределять работу по сменам. Смета собирает плановые расходы, а фактические записи показывают, что уже внесено.</p></div>
