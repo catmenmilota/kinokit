@@ -38,3 +38,10 @@ export function saveProject(project: Project): void {
   }
   catch { throw new Error('Не удалось сохранить проект: хранилище заполнено, заблокировано или данные повреждены. Экспортируйте текущую работу в .kinokit.'); }
 }
+export function deleteProject(id: string): void {
+  const library = readLibrary();
+  library.projects = library.projects.filter(project => project.id !== id);
+  if (library.activeId === id) library.activeId = library.projects[0]?.id ?? null;
+  try { localStorage.setItem(PROJECTS_KEY, JSON.stringify(library)); }
+  catch { throw new Error('Не удалось удалить проект из хранилища браузера.'); }
+}

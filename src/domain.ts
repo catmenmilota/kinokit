@@ -2,8 +2,9 @@ import { validateDevelopment, type DevelopmentData } from './development';
 import { characterKey, validateProduction, type ProductionData } from './production';
 import { validateDirector, type DirectorData } from './director';
 import { validatePlanning, type PlanningData } from './planning';
-import { validateComments } from './review';
+import { reconcileCommentAnchors, validateComments } from './review';
 import { validateScreenplayExport, type ScreenplayExportSettings } from './screenplayExportSettings';
+import { validateTextFormats, type TextFormats } from './richTextModel';
 
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
@@ -25,7 +26,16 @@ export interface CommentAnchor { blockId: string; from: number; to: number; quot
 export interface Comment { id: string; blockId: string; text: string; createdAt: string; anchors?: CommentAnchor[]; resolved?: boolean }
 export interface Character {
   id: string; name: string; description: string; sourceBlockId?: string; autoCreated?: boolean;
+  profile?: Partial<Record<CharacterProfileField, string>>;
 }
+export const CHARACTER_PROFILE_FIELDS = {
+  role: 'Роль в истории', age: 'Возраст', pronouns: 'Пол и обращение', occupation: 'Занятие и положение',
+  appearance: 'Внешность', mannerisms: 'Привычки и пластика', voice: 'Речь и голос', personality: 'Характер',
+  strengths: 'Сильные стороны', weaknesses: 'Слабости', goal: 'Внешняя цель', need: 'Внутренняя потребность',
+  motivation: 'Мотивация', conflict: 'Внутренний конфликт', fear: 'Страхи', secret: 'Тайна',
+  backstory: 'Предыстория', relationships: 'Отношения', arc: 'Развитие персонажа', notes: 'Авторские заметки',
+} as const;
+export type CharacterProfileField = keyof typeof CHARACTER_PROFILE_FIELDS;
 export interface Version { id: string; name: string; createdAt: string; blocks: ScriptBlock[] }
 export interface Project {
   id: string; title: string; blocks: ScriptBlock[]; comments: Comment[];
@@ -33,6 +43,7 @@ export interface Project {
   scriptAlignment?: 'left' | 'justify';
   screenplayView?: 'continuous' | 'pages';
   screenplayExport?: ScreenplayExportSettings;
+  textFormats?: TextFormats;
   development?: DevelopmentData; production?: ProductionData; director?: DirectorData; planning?: PlanningData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
@@ -43,31 +54,43 @@ export function createProject(title = 'Новый сценарий'): Project {
     characters: [], versions: [], updatedAt: new Date().toISOString(), strictFormatting: true };
 }
 export function normalizeCharacterName(name: string): string { return characterKey(name); }
-/** Rename a character everywhere while keeping dialogue cue states and production assignments. */
+/** Rename exact name mentions outside spoken dialogue; historical versions remain snapshots. */
 export function renameCharacter(project: Project, id: string, name: string): Project {
   const card = project.characters.find(character => character.id === id);
   const nextName = normalizeCharacterName(name);
-  if (!card || !nextName) return project;
+  if (!card || !nextName || project.characters.some(other => other.id !== id && normalizeCharacterName(other.name) === nextName)) return project;
   const oldName = normalizeCharacterName(card.name);
-  const renameCue = (text: string): string => {
-    if (!oldName || normalizeCharacterName(text) !== oldName) return text;
-    const states = text.match(/(\s*(?:\([^)]*\)\s*)+)$/)?.[1] ?? '';
-    return nextName + states;
-  };
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])${oldName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\p{L}\\p{N}_])`, 'giu');
   const blocks = project.blocks.map(block => {
-    const text = block.type === 'character' ? renameCue(block.text)
-      : block.type === 'participants' ? block.text.split(/([,;\n])/).map(part => {
-        if (/^[,;\n]$/.test(part)) return part;
-        const renamed = renameCue(part);
-        if (renamed === part) return part;
-        const leading = part.match(/^\s*/)?.[0] ?? '';
-        const trailing = part.match(/\s*$/)?.[0] ?? '';
-        return leading + renamed.trim() + trailing;
-      }).join('') : block.text;
-    return text !== block.text ? { ...block, text, runs: undefined } : block;
+    if (block.type === 'dialogue' || block.type === 'lyrics' || !oldName) return block;
+    const matches = [...block.text.matchAll(pattern)];
+    if (!matches.length) return block;
+    const replacement = (original: string) => {
+      if(original === original.toLocaleUpperCase('ru')) return nextName;
+      if(original === original.toLocaleLowerCase('ru')) return name.trim().toLocaleLowerCase('ru');
+      // Character cards often use all caps; narrative names retain ordinary title case.
+      return name.trim() === name.trim().toLocaleUpperCase('ru')
+        ? name.trim().toLocaleLowerCase('ru').replace(/(^|\s)(\p{L})/gu,(_,space:string,letter:string)=>space+letter.toLocaleUpperCase('ru')) : name.trim();
+    };
+    const sourceRuns = block.runs?.length ? block.runs : [{text:block.text}];
+    const runs: ScriptRun[] = [];
+    const slice = (from: number, to: number) => { let offset = 0; for (const run of sourceRuns) {
+      const start = Math.max(from,offset), end = Math.min(to,offset+run.text.length);
+      if (end > start) runs.push({...run,text:run.text.slice(start-offset,end-offset)}); offset+=run.text.length;
+    }};
+    let cursor = 0;
+    for (const match of matches) {
+      const from = match.index!; slice(cursor,from);
+      let offset = 0; const style = sourceRuns.find(run => {const contains=offset+run.text.length>from;offset+=run.text.length;return contains;});
+      runs.push({...style,text:replacement(match[0])}); cursor = from+match[0].length;
+    }
+    slice(cursor,block.text.length);
+    const text = runs.map(run=>run.text).join('');
+    // Speaker states, e.g. (ЗК), survive because only the exact name is replaced.
+    return {...block,text,runs:block.runs ? runs : undefined};
   });
   return {
-    ...project, blocks,
+    ...project, blocks, comments:reconcileCommentAnchors(project.comments,project.blocks,blocks),
     characters: project.characters.map(character => character.id === id
       ? { ...character, name, autoCreated: false, sourceBlockId: undefined } : character),
     production: project.production ? { ...project.production, roster: project.production.roster.map(member =>
@@ -103,7 +126,12 @@ export function synchronizeCharacters(project: Project): Project {
       const extra = card.description.trim();
       const description = extra && !target.description.includes(card.description)
         ? [target.description, card.description].filter(Boolean).join('\n\n') : target.description;
-      cards[targetIndex] = { ...target, description };
+      const profile = {...target.profile};
+      for (const key of Object.keys(CHARACTER_PROFILE_FIELDS) as CharacterProfileField[]) {
+        const incoming=card.profile?.[key]; if(!incoming)continue;
+        profile[key]=profile[key] && !profile[key]!.includes(incoming) ? `${profile[key]}\n\n${incoming}` : profile[key] || incoming;
+      }
+      cards[targetIndex] = { ...target, description, ...(Object.keys(profile).length ? {profile} : {}) };
       cards = cards.filter(other => other.id !== card.id);
     } else {
       cards[index] = { ...card, name: source.name };
@@ -171,11 +199,13 @@ export function validateProject(value: unknown): Project {
   const comments = validateComments(value.comments, value.blocks);
   if (!value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
       && (c.sourceBlockId === undefined || typeof c.sourceBlockId === 'string')
+      && (c.profile === undefined || (object(c.profile) && Object.entries(c.profile).every(([key,item]) => Object.hasOwn(CHARACTER_PROFILE_FIELDS,key) && typeof item === 'string')))
       && (c.autoCreated === undefined || typeof c.autoCreated === 'boolean'))
     || !value.versions.every(v => object(v) && typeof v.id === 'string' && typeof v.name === 'string'
       && typeof v.createdAt === 'string' && validBlocks(v.blocks)))
     throw new Error('В проекте повреждены комментарии, персонажи или версии.');
   const project = structuredClone(value) as unknown as Project;
+  if (value.textFormats !== undefined && !validateTextFormats(value.textFormats)) throw new Error('В проекте повреждено форматирование текстовых полей.');
   project.comments = comments;
   if (value.screenplayExport !== undefined) project.screenplayExport = validateScreenplayExport(value.screenplayExport);
   if (value.development !== undefined) project.development = validateDevelopment(value.development);

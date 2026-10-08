@@ -92,6 +92,18 @@ export async function createAuth(directory, saveJson) {
     return { user: publicAccount(account) };
   }
   return {
+    async hideProject(req, roomId) {
+      const account = await session(req);
+      if (!account) throw problem(401, 'Для изменения списка проектов войдите в аккаунт.');
+      await serial(async () => {
+        const current = data.accounts.find(item => item.id === account.id && !item.disabled);
+        if (!current) throw problem(401, 'Учётная запись отключена.');
+        const hiddenProjects = [...new Set([...(current.hiddenProjects || []), roomId])];
+        if (hiddenProjects.length > 10000) throw problem(400, 'Достигнут лимит скрытых проектов.');
+        await persist({ ...data, accounts: data.accounts.map(item => item.id === current.id ? { ...item, hiddenProjects, availableProjects: (item.availableProjects || []).filter(project => project.roomId !== roomId) } : item) });
+      });
+    },
+    async hiddenProjects(req) { return (await session(req))?.hiddenProjects || []; },
     async availableProjects(req) {
       const account = await session(req);
       return account?.availableProjects || [];
@@ -103,10 +115,10 @@ export async function createAuth(directory, saveJson) {
         const current = data.accounts.find(item => item.id === account.id && !item.disabled);
         if (!current) throw problem(401, 'Учётная запись отключена.');
         const existing = current.availableProjects || [];
-        if (existing.some(item => item.roomId === roomId && item.linkId === linkId)) return;
+        if (existing.some(item => item.roomId === roomId && item.linkId === linkId) && !(current.hiddenProjects || []).includes(roomId)) return;
         if (!existing.some(item => item.roomId === roomId) && existing.length >= 10000) throw problem(400, 'Достигнут лимит сохранённых проектов.');
         const availableProjects = [...existing.filter(item => item.roomId !== roomId), { roomId, linkId }];
-        await persist({ ...data, accounts: data.accounts.map(item => item.id === current.id ? { ...item, availableProjects } : item) });
+        await persist({ ...data, accounts: data.accounts.map(item => item.id === current.id ? { ...item, availableProjects, hiddenProjects: (item.hiddenProjects || []).filter(id => id !== roomId) } : item) });
       });
     },
     async requireAdmin(req) {

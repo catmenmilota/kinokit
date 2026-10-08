@@ -2,6 +2,7 @@ import { getBudgetSummary, budgetCategoryLabel } from './budget';
 import type { Project } from './domain';
 import { Document, Packer, PageOrientation } from 'docx';
 import { reportDocxFooter, reportDocxSection, reportDocxTitle, reportHtml, type ReportSection } from './reportDesign';
+import { fieldTextRuns } from './richTextModel';
 
 type Section = { title: string; rows: string[][] };
 const money = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 });
@@ -46,8 +47,12 @@ export async function exportBudgetDocx(project: Project): Promise<void> {
   download(await Packer.toBlob(document), `${filename(project.title)}.docx`);
 }
 function styledSections(project: Project): ReportSection[] {
-  return sections(project).map(section => ({ heading: section.title, rows: section.rows,
-    header: section.title !== 'Основа расчёта', kind: section.title === 'Итоги проекта' ? 'summary' : undefined }));
+  return sections(project).map(section => {
+    const report:ReportSection = { heading:section.title, rows:section.rows, header:section.title !== 'Основа расчёта', kind:section.title === 'Итоги проекта' ? 'summary' : undefined };
+    const items = section.title === 'Дополнительные статьи сметы' ? project.production?.budgetItems : section.title === 'Фактические расходы' ? project.production?.actualExpenses : undefined;
+    items?.forEach((item,index) => { const key=`budget:${item.id}:notes`; if(project.textFormats?.[key]) { report.formats ??= {}; report.formats[index+1] = {6:fieldTextRuns(project,key,item.notes)}; } });
+    return report;
+  });
 }
 export function printBudget(project: Project): void {
   const data = styledSections(project);

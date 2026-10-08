@@ -1,4 +1,6 @@
 import { AlignmentType, BorderStyle, Footer, PageNumber, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from 'docx';
+import type { ScriptRun } from './domain';
+import { textRunsHtml } from './richTextModel';
 
 export interface ReportSection {
   heading: string;
@@ -6,6 +8,7 @@ export interface ReportSection {
   header?: boolean;
   columnWidths?: number[];
   kind?: 'calls' | 'summary' | 'break' | 'warning' | 'day';
+  formats?: Record<number, Record<number, ScriptRun[]>>;
 }
 const ink = '183A42';
 const accent = '176473';
@@ -34,10 +37,10 @@ export function reportDocxSection(section: ReportSection): (Paragraph | Table)[]
       margins: { top: 100, bottom: 100, left: 110, right: 110 },
       shading: { type: ShadingType.CLEAR, fill: header ? ink : special || index % 2 === 1 ? pale : 'FFFFFF' },
       borders: { top: { style: BorderStyle.SINGLE, size: 2, color: 'D9E4E7' }, bottom: { style: BorderStyle.SINGLE, size: 2, color: 'D9E4E7' }, left: { style: BorderStyle.NONE }, right: { style: BorderStyle.NONE } },
-      children: (text || '—').split('\n').map(line => new Paragraph({ spacing: { after: 45 }, children: [new TextRun({ text: line || ' ',
+      children: [new Paragraph({ spacing: { after: 45 }, children: (section.formats?.[index]?.[column] ?? [{text:text || '—'}]).flatMap(run => run.text.split('\n').map((line,lineIndex) => new TextRun({ text: line || ' ', break:lineIndex ? 1 : undefined,
         font: 'Arial', size: special && column === 1 ? 24 : 19, color: header ? 'FFFFFF' : ink,
-        bold: header || (section.kind === 'calls' && column === 0) || (special && column === 1),
-      })] })),
+        bold: run.bold || header || (section.kind === 'calls' && column === 0) || (special && column === 1), italics:run.italic, underline:run.underline ? {} : undefined,
+      }))) })],
     })) });
   }) })];
 }
@@ -55,7 +58,7 @@ export function reportHtml(title: string, subtitle: string, sections: ReportSect
     @page{size:A4${landscape ? ' landscape' : ''};margin:14mm}@media print{body{max-width:none;margin:0;padding:0;font-size:9pt}.toolbar{display:none}header{margin-bottom:16px}h1{font-size:22pt}h2{margin-top:16px}td,th{padding:6px 7px}th{background:#eef5f6;color:#183a42;border-top:1px solid #183a42;border-bottom:1px solid #183a42}td:only-child{break-inside:auto}footer{margin-top:16px}}
     </style></head><body><div class="toolbar"><button onclick="window.print()">Печать / сохранить PDF</button><span>Проверьте поля и ориентацию в окне печати.</span></div><header><p class="brand">KinoKIT · ПРОИЗВОДСТВО</p><h1>${esc(title)}</h1><p class="project">${esc(subtitle)}</p></header>
     ${sections.map(section => {
-      const renderRow = (row: string[], header: boolean) => `<tr>${row.map(value => `<${header ? 'th scope="col"' : 'td'}>${esc(value || '—')}</${header ? 'th' : 'td'}>`).join('')}</tr>`;
-      return `<section class="${section.kind ?? ''}"><h2>${esc(section.heading)}</h2><table>${section.header ? `<thead>${renderRow(section.rows[0], true)}</thead>` : ''}<tbody>${section.rows.slice(section.header ? 1 : 0).map(row => renderRow(row, false)).join('')}</tbody></table></section>`;
+      const renderRow = (row: string[], header: boolean, rowIndex:number) => `<tr>${row.map((value,column) => `<${header ? 'th scope="col"' : 'td'}>${section.formats?.[rowIndex]?.[column] ? textRunsHtml(section.formats[rowIndex][column]) : esc(value || '—')}</${header ? 'th' : 'td'}>`).join('')}</tr>`;
+      return `<section class="${section.kind ?? ''}"><h2>${esc(section.heading)}</h2><table>${section.header ? `<thead>${renderRow(section.rows[0], true,0)}</thead>` : ''}<tbody>${section.rows.slice(section.header ? 1 : 0).map((row,index) => renderRow(row, false,index+(section.header?1:0))).join('')}</tbody></table></section>`;
     }).join('')}<footer>KinoKIT · ${esc(subtitle)} · ${esc(title)}</footer></body></html>`;
 }

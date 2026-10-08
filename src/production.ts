@@ -3,6 +3,7 @@ import { groupDirectorShots, type StoryboardImage } from './director';
 import { budgetCategoryLabel, getBudgetSummary, validateActualExpenses, validateBudgetItems, type ActualExpense, type BudgetItem } from './budget';
 import { Document, Packer } from 'docx';
 import { reportDocxFooter, reportDocxSection, reportDocxTitle, reportHtml, type ReportSection } from './reportDesign';
+import { fieldTextRuns } from './richTextModel';
 
 export interface ScheduledScene {
   blockId: string; sourceTitle: string; sourceSignature: string; start: string; end: string; notes: string;
@@ -466,6 +467,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
   if (!days.length) throw new Error('Добавьте съёмочный день для экспорта.');
   const sections: ProductionSection[] = [];
   days.forEach(day => {
+    const sectionStart = sections.length;
     const number = data.days.indexOf(day) + 1;
     if (mode === 'calls') {
       sections.push({ heading: 'ВЫЗОВ НА СМЕНУ', kind: 'summary', rows: [
@@ -546,6 +548,24 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       return ref ? sceneResourceWarnings(project, ref) : [];
     });
     if (resourceWarnings.length) sections.push({ heading: 'Назначения сцен: требует уточнения', rows: [...new Set(resourceWarnings)].map(message => [message]) });
+    for (const section of sections.slice(sectionStart)) {
+      const add = (row: number, column: number, key: string, text: string, suffix = '', prefix = '') => {
+        if (!project.textFormats?.[key]) return;
+        section.formats ??= {}; section.formats[row] ??= {};
+        section.formats[row][column] = [...(prefix ? [{text:prefix}] : []), ...fieldTextRuns(project,key,text), ...(suffix ? [{text:suffix}] : [])];
+      };
+      if (section.heading === 'Важные указания для группы') add(0,0,`production:${day.id}:callNotes`,day.callNotes);
+      if (section.heading === 'Примечания к смене') add(0,0,`production:${day.id}:notes`,day.notes);
+      if (section.heading.startsWith('День ')) add(3,1,`production:${day.id}:notes`,day.notes);
+      if (section.heading === 'Сцены') day.scenes.forEach((ref,index) => add(index+1,3,`production:${day.id}:${ref.blockId}:notes`,ref.notes));
+      if (section.heading === 'Кадры смены') (day.shots ?? []).forEach((ref,index) => {
+        const sound = shots.find(shot => shot.shotId === ref.shotId)?.sound;
+        add(index+1,5,`production:${day.id}:${ref.shotId}:notes`,ref.notes,sound ? `${ref.notes ? '\n' : ''}Звук: ${sound}` : '');
+      });
+      if (section.heading === 'Обед · перерыв для группы' && day.lunch) add(1,1,`production:${day.id}:lunch:notes`,day.lunch.notes);
+      if (section.heading === 'Дополнительные статьи смены') (data.budgetItems ?? []).filter(item => item.dayId === day.id).forEach((item,index) => add(index+1,3,`budget:${item.id}:notes`,item.notes,'',`${currency(item.quantity*item.rate)}\n`));
+      if (section.heading === 'Фактические расходы смены') (data.actualExpenses ?? []).filter(item => item.dayId === day.id).forEach((item,index) => add(index+1,3,`budget:${item.id}:notes`,item.notes));
+    }
   });
   if (mode === 'schedule') {
     const selectedCast = [...new Map(data.days.flatMap(day => castForDay(day, data, scenes)).map(member => [member.id, member] as const)).values()];
@@ -561,6 +581,15 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
     sections.push({ heading: 'Фактические расходы проекта без смены', rows: [['Дата', 'Статья / категория', 'Сумма / статус', 'Примечания'],
       ...(data.actualExpenses ?? []).filter(expense => expense.dayId === null || !knownDays.has(expense.dayId)).map(expense => [expense.date,
         `${expense.name || 'Без названия'}\n${budgetCategoryLabel(expense.category)}`, `${currency(expense.amount)}\n${expense.paid ? 'Оплачено' : 'Не оплачено'}`, expense.notes])] });
+    for (const [heading,items,planned] of [
+      ['Дополнительные статьи проекта без смены',(data.budgetItems ?? []).filter(item => item.dayId === null || !knownDays.has(item.dayId)),true],
+      ['Фактические расходы проекта без смены',(data.actualExpenses ?? []).filter(item => item.dayId === null || !knownDays.has(item.dayId)),false],
+    ] as const) {
+      const section=sections.find(section => section.heading === heading)!;
+      items.forEach((item,index) => { const key=`budget:${item.id}:notes`; if(!project.textFormats?.[key]) return;
+        section.formats ??= {}; section.formats[index+1] = {3:[...(planned && 'quantity' in item ? [{text:`${currency(item.quantity*item.rate)}\n`}] : []), ...fieldTextRuns(project,key,item.notes)]};
+      });
+    }
     const budget = financials!.planned;
     sections.push({ heading: 'Бюджет КПП', rows: [['Актёры', currency(budget.cast)], ['Группа', currency(budget.crew)],
       ['Оборудование', currency(budget.equipment)], ['Аренда локаций', currency(budget.locations)], ['Дополнительные статьи', currency(budget.additional)], ['Итого по проекту', currency(budget.total)],

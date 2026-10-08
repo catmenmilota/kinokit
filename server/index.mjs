@@ -158,12 +158,16 @@ const server = createServer(async (req, res) => {
       send(res, 204);
       return;
     }
+    const hiddenProject = /^\/api\/projects\/([a-f0-9]{32})$/.exec(path);
+    if (hiddenProject && req.method === 'DELETE') { await auth.hideProject(req, hiddenProject[1]); send(res, 204); return; }
     if (path === '/api/projects' && req.method === 'GET') {
       const account = await auth.account(req);
       if (!account) throw problem(401, 'Войдите, чтобы увидеть серверные проекты.');
       const inventory = await roomInventory(directory);
       const available = await auth.availableProjects(req);
+      const hidden = await auth.hiddenProjects(req);
       const projects = inventory.rooms.flatMap(({ room }) => {
+        if (hidden.includes(room.roomId) && room.ownerAccountId !== account.id) return [];
         const member = (room.members || []).find(item => item.accountId === account.id);
         const saved = available.find(item => item.roomId === room.roomId);
         const link = saved && room.links.find(item => item.linkId === saved.linkId);
@@ -246,6 +250,11 @@ const server = createServer(async (req, res) => {
         if (linkId && req.method === 'DELETE') { presence.remove(roomId, linkId, access); send(res, 204); return; }
       }
       if (!collection && req.method === 'GET') { send(res, 200, snapshot(room, access)); return; }
+      if (!collection && req.method === 'DELETE') {
+        if (access.permission !== 'owner') throw problem(403, 'Удалить серверный проект может только владелец.');
+        await quotaSerial(() => unlink(join(directory, `${roomId}.json`)));
+        send(res, 204); return;
+      }
       if (!collection && req.method === 'PUT') {
         if (access.permission === 'view') throw problem(403, 'Эта ссылка позволяет только просмотр.');
         if (!Number.isSafeInteger(data?.revision) || data.revision < 1) throw problem(400, 'Некорректная версия проекта.');

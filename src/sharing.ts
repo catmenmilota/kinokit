@@ -36,6 +36,11 @@ export function readShareUrl(): Access|null {
   return match?{roomId:decodeURIComponent(match[1]),token:match[2]?decodeURIComponent(match[2]):undefined}:null;
 }
 const OWNER_KEY='kinokit.shared-owners.v1';
+export function forgetOwnerAccess(roomId: string): void {
+  const all=JSON.parse(localStorage.getItem(OWNER_KEY)??'{}');
+  for(const [key,value] of Object.entries(all)) if((value as Access)?.roomId===roomId) delete all[key];
+  localStorage.setItem(OWNER_KEY,JSON.stringify(all));
+}
 export function rememberedOwner(projectId: string): Access|null {
   try { const all=JSON.parse(localStorage.getItem(OWNER_KEY)??'{}'); const value=all[projectId]; return value&&typeof value.roomId==='string'&&typeof value.token==='string'?value:null; } catch { return null; }
 }

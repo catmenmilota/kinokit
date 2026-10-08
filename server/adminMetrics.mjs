@@ -18,7 +18,9 @@ export async function roomInventory(directory) {
     dataBytes += info.size;
     if (!/^[a-f0-9]{32}\.json$/.test(entry.name)) continue;
     // Reads and writes use atomic rename, so a scan sees a complete room snapshot.
-    const room = JSON.parse(await readFile(file, 'utf8'));
+    let room;
+    try { room = JSON.parse(await readFile(file, 'utf8')); }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     if (room.roomId && room.project) rooms.push({ room, bytes: Buffer.byteLength(JSON.stringify(room)) });
   }
   return { rooms, dataBytes };
