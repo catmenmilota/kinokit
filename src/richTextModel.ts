@@ -64,6 +64,7 @@ export function normalizeProjectTextFormats(project: Project): Project {
   for(const shot of project.director?.shots ?? []) { add(`director:${shot.id}`,shot); add(`director:${shot.id}:cell`,shot.cells); }
   for(const note of project.planning?.notes ?? []) add(`notes:${note.id}`,note);
   for(const task of project.planning?.tasks ?? []) add(`tasks:${task.id}`,task);
+  for(const take of project.shooting?.takes ?? []) add(`shooting:${take.id}`,take);
   for(const comment of project.comments) add(`comments:${comment.id}`,comment);
   for(const block of project.blocks) add(`screenplay:${block.id}`,block);
   for(const character of project.characters) { add(`development:character:${character.id}`,character); add(`development:character:${character.id}:profile`,character.profile); }

@@ -1,4 +1,5 @@
 import type { Project } from './domain';
+import { getShootingProgress } from './shooting';
 import { BLOCK_LABELS, getScenes, getStatistics } from './domain';
 import { formatDirectorDuration, getDirectorStatistics, groupDirectorShots } from './director';
 import { dayCost, getProductionStatistics, productionScenes, productionShots, getDayShotDuration, getLunchHours, shiftHours } from './production';
@@ -20,11 +21,13 @@ function FinanceOverview({summary}:{summary:ReturnType<typeof getBudgetSummary>}
 }
 export default function StatisticsPanel({project}:{project:Project}){
   const script=getStatistics(project),director=getDirectorStatistics(project),production=getProductionStatistics(project);
+  const filming=getShootingProgress(project);
   const shots=productionShots(project);
   const finance=getBudgetSummary(project);
   const review=getReviewStatistics(project);
   const scenes=productionScenes(project),groups=groupDirectorShots(project),literaryScenes=getScenes(project.blocks);
   return <div className="dashboard-content">
+    <h2>Продакшен</h2><Cards items={[["Дублей в журнале",project.shooting?.takes.length??0],["Кадров с зачётом",filming.totalCompleted],["Зачётных дублей",filming.goodTakes],["Дублей без оценки",filming.unreviewedTakes],["Длительность записанных дублей",formatDirectorDuration(filming.recordedSeconds)],["Кадров по КПП к сегодняшнему дню",filming.expected],["Отставание, кадров",filming.behind],["Снято заранее, кадров",filming.ahead],["Снято вне КПП",filming.unscheduledCompleted],["Бракованных дублей",filming.rejectedTakes]]}/><p className="empty-caption">Выполнение рассчитано по уникальным кадрам с зачётными дублями к концу сегодняшнего дня. Сцены без покадрового плана не переводятся автоматически в число снятых кадров.</p>
     <h2>Литературный сценарий</h2><Cards items={[["Слов",script.words],["Знаков",script.characters],["Сцен",script.scenes],["Персонажей",project.characters.length],["Блоков диалога",script.dialogues],["Страниц, примерно",script.pages],["Минут, примерно",script.minutes],["Версий текста",project.versions.length],["Комментариев",project.comments.length],["Локаций в разработке",project.development?.locations.length??0],["Документов",project.development?.documents.length??0]]}/>
     <p className="empty-caption">Страницы и хронометраж литературного сценария оцениваются по объёму текста.</p>
     <h2>Структура текста</h2><div className="type-stats">{Object.entries(BLOCK_LABELS).map(([type,label])=>{const count=project.blocks.filter(block=>block.type===type).length;return <div key={type}><span>{label}</span><div className="bar-track"><div style={{width:`${count/Math.max(1,project.blocks.length)*100}%`}}/></div><b>{count}</b></div>;})}</div>

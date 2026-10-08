@@ -3,7 +3,7 @@ import { mergeProjects } from './projectMerge';
 
 export type Permission = 'owner'|'edit'|'view';
 export interface Access { roomId: string; token?: string }
-export const SHARE_SCOPES = {script:'Сценарий',development:'Разработка',director:'Режиссёрский сценарий',schedule:'КПП и вызывные',production:'Съёмочные ресурсы',budget:'Смета',notes:'Заметки',tasks:'Задачи',statistics:'Статистика'} as const;
+export const SHARE_SCOPES = {script:'Сценарий',development:'Разработка',director:'Режиссёрский сценарий',schedule:'КПП и вызывные',production:'Съёмочные ресурсы',shooting:'Продакшен и монтажные листы',budget:'Смета',notes:'Заметки',tasks:'Задачи',statistics:'Статистика'} as const;
 export type ShareScope = keyof typeof SHARE_SCOPES;
 export interface Snapshot { roomId: string; revision: number; project: Project; permission: Permission; scopes?: ShareScope[] }
 export interface SharedLink { linkId: string; permission: 'view'|'edit'; createdAt: string; url?: string; scopes?: ShareScope[]; name?: string }

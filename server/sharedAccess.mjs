@@ -1,5 +1,5 @@
 // Public read links expose only explicit sections; unknown/future fields are private by default.
-export const SHARE_SCOPES = ['script', 'development', 'director', 'schedule', 'production', 'budget', 'notes', 'tasks', 'statistics'];
+export const SHARE_SCOPES = ['script', 'development', 'director', 'schedule', 'production', 'shooting', 'budget', 'notes', 'tasks', 'statistics'];
 const problem = (status, message) => Object.assign(new Error(message), { status });
 const pick = (value, fields) => Object.fromEntries(fields.filter(key => value?.[key] !== undefined).map(key => [key, structuredClone(value[key])]));
 
@@ -23,7 +23,7 @@ export function projectForAccess(project, scopes) {
   const result = pick(project, ['id', 'title', 'updatedAt', 'strictFormatting', 'scriptAlignment', 'screenplayView']);
   if (has('script') && project.screenplayExport) result.screenplayExport = structuredClone(project.screenplayExport);
   result.blocks = has('script') ? structuredClone(project.blocks) : project.blocks.flatMap(block => {
-    if (block.type === 'scene' && ['development', 'director', 'schedule', 'production', 'budget'].some(has)) return [pick(block, ['id', 'type', 'text'])];
+    if (block.type === 'scene' && ['development', 'director', 'schedule', 'production', 'shooting', 'budget'].some(has)) return [pick(block, ['id', 'type', 'text'])];
     // Cast discovery is a schedule/budget dependency; speaker names carry no dialogue text.
     if (['schedule', 'production', 'budget'].some(has) && ['character', 'participants'].includes(block.type)) return [pick(block, ['id', 'type', 'text'])];
     if (has('director') && ['character', 'dialogue', 'parenthetical', 'lyrics'].includes(block.type)) return [pick(block, ['id', 'type', 'text', 'runs'])];
@@ -78,14 +78,29 @@ export function projectForAccess(project, scopes) {
       actualExpenses: has('budget') ? structuredClone(source.actualExpenses || []) : [],
     };
   }
+  if (has('shooting')) {
+    if (project.shooting) result.shooting = structuredClone(project.shooting);
+    if (!has('director') && project.director) result.director = {
+      shots: project.director.shots.map(shot => ({ ...pick(shot, ['id', 'sceneId', 'description', 'duration']), framing: '', camera: '', movement: '', sound: '', cells: {}, storyboards: [] })),
+      columns: [], ignoredSourceBlockIds: [],
+    };
+    if (!has('schedule') && project.production) {
+      result.production ||= { days: [], roster: [], crew: [], equipment: [], locations: [], sceneResources: [], budgetItems: [], actualExpenses: [] };
+      const authorizedDays = new Map(result.production.days.map(day => [day.id, day]));
+      result.production.days = project.production.days.map(day => ({ ...authorizedDays.get(day.id), ...pick(day, ['id', 'date', 'start', 'end']), location: '', address: '', notes: '', callNotes: '', callOverrides: {},
+        scenes: day.scenes.map(scene => ({ ...pick(scene, ['blockId', 'start', 'end']), sourceTitle: '', sourceSignature: '', notes: '' })),
+        shots: (day.shots || []).map(shot => ({ ...pick(shot, ['shotId', 'start', 'end']), sourceDescription: '', sourceSignature: '', notes: '' })),
+      }));
+    }
+  }
   return result;
 }
 
-const tabs = new Set(['home', 'projects', 'script', 'characters', 'versions', 'stats', 'statistics', 'schedule', 'calls', 'director', 'budget', 'notes', 'tasks', 'sharing', 'account', 'development', 'title', 'logline', 'synopsis', 'cards', 'locations', 'documents', 'settings', 'tools', 'production']);
+const tabs = new Set(['home', 'projects', 'script', 'characters', 'versions', 'stats', 'statistics', 'schedule', 'calls', 'director', 'budget', 'notes', 'tasks', 'sharing', 'account', 'development', 'title', 'logline', 'synopsis', 'cards', 'locations', 'documents', 'settings', 'tools', 'production', 'shooting', 'footage', 'editing', 'progress']);
 export function tabAllowed(tab, scopes) {
   if (!tabs.has(tab)) return false;
   if (!scopes) return true;
-  const scope = ({ stats: 'statistics', calls: 'schedule', characters: 'development', title: 'development', logline: 'development', synopsis: 'development', cards: 'development', locations: 'development', documents: 'development' })[tab] || tab;
+  const scope = ({ footage: 'shooting', editing: 'shooting', progress: 'shooting', stats: 'statistics', calls: 'schedule', characters: 'development', title: 'development', logline: 'development', synopsis: 'development', cards: 'development', locations: 'development', documents: 'development' })[tab] || tab;
   return scopes.includes(scope);
 }
 

@@ -29,6 +29,7 @@ export function describeMergeConflict(path:string,project:Project):string{
   if(path.startsWith('Проект.blocks'))return 'Порядок блоков сценария';
   if(path.startsWith('Проект.comments'))return 'Комментарии к сценарию';
   if(path.startsWith('Проект.characters'))return 'Карточки персонажей';
+  if(path.startsWith('Проект.shooting'))return 'Журнал съёмки и монтажные листы';
   if(path.startsWith('Проект.production'))return 'Съёмочный план, ресурсы или расходы';
   if(path.startsWith('Проект.director'))return 'Режиссёрский сценарий';
   if(path.startsWith('Проект.planning'))return 'Заметки или задачи';

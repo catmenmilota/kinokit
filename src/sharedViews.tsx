@@ -1,4 +1,7 @@
 import type {Project} from './domain';
+import {useState} from 'react';
+import ShootingPanel, {type ShootingMode} from './ShootingPanel';
+import {RichTextProvider} from './richText';
 import {getDirectorCell,formatDirectorDuration} from './director';
 import {TASK_STATUS_LABELS,TASK_PRIORITY_LABELS} from './planning';
 import StatisticsPanel from './StatisticsPanel';
@@ -9,8 +12,13 @@ import {castForDay,crewForDay,equipmentForDay,locationsForDay,productionScenes} 
 type Cell=string|number|undefined;
 function Table({heads,rows}:{heads:string[];rows:Cell[][]}){return rows.length?<div className="shared-table-scroll"><table className="shared-data-table"><thead><tr>{heads.map(head=><th key={head}>{head}</th>)}</tr></thead><tbody>{rows.map((row,index)=><tr key={index}>{row.map((cell,i)=><td key={i}>{cell??'—'}</td>)}</tr>)}</tbody></table></div>:<p className="empty-caption">Этот раздел пока пуст.</p>;}
 const money=(value:number)=>value.toLocaleString('ru-RU',{style:'currency',currency:'RUB'});
+function SharedShooting({project}:{project:Project}){
+  const [mode,setMode]=useState<ShootingMode>('editing');
+  return <RichTextProvider project={project}><div className="shared-content"><nav className="shared-tabs" aria-label="Продакшен">{([['footage','Журнал съёмки'],['editing','Монтажные листы'],['progress','Выполнение КПП']] as const).map(([key,label])=><button key={key} aria-current={mode===key?'page':undefined} onClick={()=>setMode(key)}>{label}</button>)}</nav><ShootingPanel project={project} mode={mode} readOnly/></div></RichTextProvider>;
+}
 export default function SharedView({snapshot,scope,onBlock,peers=[]}:{snapshot:Snapshot;scope:ShareScope;onBlock?:(id:string)=>void;peers?:PresencePeer[]}){
   const p:Project=snapshot.project;const production=p.production;const development=p.development;
+  if(scope==='shooting')return <SharedShooting project={p}/>;
   if(scope==='script')return <article className={`screenplay continuous ${p.strictFormatting?'strict-format':''}`} data-text-align={p.scriptAlignment??'left'}><div className="script-document">{p.blocks.map(block=><p id={`reader-block-${block.id}`} data-reader-block={block.id} onClick={()=>onBlock?.(block.id)} key={block.id} className={`type-${block.type}`}>{(block.runs??[{text:block.text}]).map((run,i)=><span key={i} style={p.strictFormatting?undefined:{fontWeight:run.bold?'bold':undefined,fontStyle:run.italic?'italic':undefined,textDecoration:run.underline?'underline':undefined,background:run.highlight?'#49c5d655':undefined}}>{run.text}</span>)}{peers.filter(peer=>peer.tab==='script'&&peer.blockId===block.id).map(peer=><span key={peer.sessionId} className="reader-presence-marker" style={{borderColor:peer.color,color:peer.color}} title={`${peer.name} · позиция ${(peer.from??0)+1}`}>{peer.name}</span>)}</p>)}</div></article>;
   return <section className="shared-content">
     {scope==='development'&&<><h2>{development?.titlePage.title||p.title}</h2>{development?.titlePage&&<dl className="shared-facts">{Object.entries(development.titlePage).map(([key,value])=>value&&<div key={key}><dt>{{title:'Название',genre:'Жанр',author:'Автор',additional:'Дополнительно',contacts:'Контакты',year:'Год'}[key]??key}</dt><dd>{value}</dd></div>)}</dl>}<h3>Логлайн</h3><p>{development?.logline||'Не заполнен'}</p><h3>Синопсис</h3><p>{development?.synopsis||'Не заполнен'}</p><h3>Персонажи</h3><Table heads={['Имя','Описание']} rows={p.characters.map(c=>[c.name,c.description])}/><h3>Локации</h3><Table heads={['Название','Описание']} rows={(development?.locations??[]).map(l=>[l.name,l.description])}/><h3>Документы</h3>{development?.documents.map(document=><details key={document.id}><summary>{document.name}</summary>{document.mimeType.startsWith('image/')?<img className="shared-storyboard" src={document.data} alt={document.name}/>:<pre>{document.data}</pre>}</details>)}</>}

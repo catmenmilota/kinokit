@@ -5,6 +5,7 @@ import { validatePlanning, type PlanningData } from './planning';
 import { reconcileCommentAnchors, validateComments } from './review';
 import { validateScreenplayExport, type ScreenplayExportSettings } from './screenplayExportSettings';
 import { validateTextFormats, type TextFormats } from './richTextModel';
+import { validateShooting, type ShootingData } from './shooting';
 
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
@@ -45,6 +46,7 @@ export interface Project {
   screenplayExport?: ScreenplayExportSettings;
   textFormats?: TextFormats;
   development?: DevelopmentData; production?: ProductionData; director?: DirectorData; planning?: PlanningData;
+  shooting?: ShootingData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
   return { id: crypto.randomUUID(), type, text };
@@ -212,5 +214,6 @@ export function validateProject(value: unknown): Project {
   if (value.production !== undefined) project.production = validateProduction(value.production);
   if (value.director !== undefined) project.director = validateDirector(value.director);
   if (value.planning !== undefined) project.planning = validatePlanning(value.planning);
+  if (value.shooting !== undefined) project.shooting = validateShooting(value.shooting);
   return project;
 }

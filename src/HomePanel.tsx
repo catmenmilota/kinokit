@@ -94,7 +94,8 @@ export default function HomePanel({ project, sharedAccess, onOpen, onCreate, onI
           { number: '01', title: 'Создайте историю', text: 'Новый проект или импорт .kinokit / KIT Scenarist. Разработка хранит логлайн, синопсис и материалы.', action: 'Открыть разработку', tab: 'development' },
           { number: '02', title: 'Пишите в потоке', text: 'Enter создаёт следующий блок, Tab меняет его тип, Backspace в начале объединяет блоки. На телефоне меню открывается кнопкой ☰.', action: 'К сценарию', tab: 'script' },
           { number: '03', title: 'Спланируйте съёмку', text: 'Разложите сцены по сменам в КПП, назначьте команду и ресурсы, подготовьте вызывные и смету.', action: 'Открыть КПП', tab: 'schedule' },
-          { number: '04', title: 'Пригласите команду', text: 'Опубликуйте проект на сервере. Ссылки разрешают чтение или редактирование; в ссылке чтения можно выбрать разделы.', action: 'Совместная работа', tab: 'sharing' },
+          { number: '04', title: 'Ведите съёмку', text: 'Записывайте дубли, отмечайте зачётные кадры и следите за выполнением КПП. Для монтажа выгружайте лист с файлами и таймкодами.', action: 'Журнал съёмки', tab: 'footage' },
+          { number: '05', title: 'Пригласите команду', text: 'Опубликуйте проект на сервере. Ссылки разрешают чтение или редактирование; в ссылке чтения можно выбрать разделы.', action: 'Совместная работа', tab: 'sharing' },
         ].map(step => <article key={step.number}><span>{step.number}</span><h4>{step.title}</h4><p>{step.text}</p><button className="outline-button" onClick={() => onNavigate(step.tab)}>{step.action}</button></article>)}
       </div>
       <p className="home-storage-note">Локальные проекты доступны только в этом браузере. Общие проекты хранятся на сервере. Скачивайте .kinokit для резервной копии; PDF и DOCX доступны в меню экспорта.</p>
@@ -103,7 +104,7 @@ export default function HomePanel({ project, sharedAccess, onOpen, onCreate, onI
       <div><span className="home-badge">{sharedAccess ? 'Сейчас открыт · сервер' : 'Сейчас открыт · этот браузер'}</span><h3>{project.title || 'Без названия'}</h3><p>{stats.words.toLocaleString('ru-RU')} слов · {stats.scenes} сцен · {project.characters.length} персонажей</p><small>Изменён {formatDate(project.updatedAt)}</small></div>
       <button className="gold-button" onClick={() => continueProject()}>Продолжить сценарий →</button>
       <div className="home-current-stats">{[
-        ['Разработка', 'История и материалы', 'development'], ['Режиссёрский', `${director.shots} кадров`, 'director'], ['КПП', `${project.production?.days.length ?? 0} смен`, 'schedule'], ['Смета', 'Ресурсы и расходы', 'budget'],
+        ['Разработка', 'История и материалы', 'development'], ['Режиссёрский', `${director.shots} кадров`, 'director'], ['КПП', `${project.production?.days.length ?? 0} смен`, 'schedule'], ['Смета', 'Ресурсы и расходы', 'budget'], ['Продакшен', 'Дубли и выполнение КПП', 'footage'],
       ].map(([label, value, tab]) => <button key={tab} onClick={() => continueProject(tab)}><span>{label}</span><b>{value}</b></button>)}</div>
     </section>
     {deleteError&&<p role="alert" className="home-alert">{deleteError}</p>}<section className="home-library" aria-label="Библиотека проектов">
