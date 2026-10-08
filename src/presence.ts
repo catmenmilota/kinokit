@@ -3,12 +3,12 @@ import {roomPath,sharingRequest,type Access} from './sharing';
 export interface PresenceLocation {tab:string;blockId?:string;from?:number;to?:number}
 export interface PresencePeer extends PresenceLocation {sessionId:string;name:string;color:string;updatedAt:number}
 const COLORS=['#49c5d6','#b58be9','#eea65b','#7cc685','#e784a4','#77a9ed'];
-export function usePresence(access:Access|undefined,location:PresenceLocation){
+export function usePresence(access:Access|undefined,location:PresenceLocation,displayName?:string){
   const [sessionId]=useState(()=>crypto.randomUUID());
   const [color]=useState(()=>COLORS[Math.floor(Math.random()*COLORS.length)]);
   const [name,setNameState]=useState(()=>{try{return localStorage.getItem('kinokit.presence-name')||'Гость';}catch{return 'Гость';}});
   const [peers,setPeers]=useState<PresencePeer[]>([]);const [error,setError]=useState('');
-  const current=useRef({...location,name});current.current={...location,name,...(location.blockId?{from:location.from??0,to:location.to??location.from??0}:{})};
+  const current=useRef({...location,name});current.current={...location,name:displayName||name,...(location.blockId?{from:location.from??0,to:location.to??location.from??0}:{})};
   const refresh=useRef<()=>Promise<void>>(async()=>{});
   const setName=(value:string)=>{const next=value.trim().slice(0,80)||'Гость';setNameState(next);try{localStorage.setItem('kinokit.presence-name',next);}catch{/* Optional preference. */}};
   useEffect(()=>{
@@ -26,6 +26,6 @@ export function usePresence(access:Access|undefined,location:PresenceLocation){
     document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',withdraw);
     return()=>{alive=false;refresh.current=async()=>{};clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',withdraw);withdraw();};
   },[access?.roomId,access?.token,sessionId,color]);
-  useEffect(()=>{const timer=setTimeout(()=>void refresh.current(),350);return()=>clearTimeout(timer);},[location.tab,location.blockId,location.from,location.to,name]);
+  useEffect(()=>{const timer=setTimeout(()=>void refresh.current(),350);return()=>clearTimeout(timer);},[location.tab,location.blockId,location.from,location.to,name,displayName]);
   return {peers,error,name,setName};
 }

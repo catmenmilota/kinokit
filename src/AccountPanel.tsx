@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react';
-import { createRegistrationInvitation, fetchAccount, listRegistrationInvitations, loginAccount, logoutAccount, registerAccount, revokeRegistrationInvitation, type Account, type RegistrationInvitation } from './account';
+import { createRegistrationInvitation, listRegistrationInvitations, loginAccount, logoutAccount, registerAccount, revokeRegistrationInvitation, useAccount, type RegistrationInvitation } from './account';
+import AdminPanel from './AdminPanel';
 
 const fieldStyle: CSSProperties = {
-  width: '100%', padding: '12px 14px', borderRadius: 12,
+  width: '100%', padding: '12px 14px', borderRadius: 12, fontSize: 16, minHeight: 44, boxSizing: 'border-box',
   border: '1px solid var(--border-color)', background: 'var(--surface-input)', color: 'var(--text-primary)',
 };
 
@@ -14,8 +15,7 @@ function invitationFromHash(): string {
 }
 
 export default function AccountPanel({ onChange }: { onChange?: () => void }) {
-  const [user, setUser] = useState<Account | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { account: user, loading, error: accountError, refresh } = useAccount();
   const [busy, setBusy] = useState(false);
   const [inviteToken, setInviteToken] = useState(invitationFromHash);
   const [mode, setMode] = useState<'login' | 'register'>(() => invitationFromHash() ? 'register' : 'login');
@@ -29,25 +29,18 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
   const [invitationBusy, setInvitationBusy] = useState(false);
   const [invitationError, setInvitationError] = useState('');
   const id = useId();
-
-  useEffect(() => {
-    let active = true;
-    fetchAccount().then(account => { if (active) setUser(account); })
-      .catch(failure => { if (active) setError(failure instanceof Error ? failure.message : String(failure)); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
+  const canInvite = Boolean(user && ((!user.limits && user.role === 'admin') || user.limits?.invitationLimit === null || (user.limits?.invitationLimit ?? 0) > 0));
 
   useEffect(() => {
     let active = true;
     setInvitations([]); setInvitationLinks({}); setInvitationError('');
-    if (user?.role !== 'admin') { setInvitationsLoading(false); return; }
+    if (!user) { setInvitationsLoading(false); return; }
     setInvitationsLoading(true);
     listRegistrationInvitations().then(items => { if (active) setInvitations(items); })
       .catch(failure => { if (active) setInvitationError(failure instanceof Error ? failure.message : String(failure)); })
       .finally(() => { if (active) setInvitationsLoading(false); });
     return () => { active = false; };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.role, canInvite]);
 
   async function createInvitation() {
     if (invitationBusy) return;
@@ -99,19 +92,19 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
         ? await registerAccount(email, password, name, inviteToken)
         : await loginAccount(email, password);
       if (!account) throw new Error('Сервер не подтвердил вход. Повторите попытку.');
-      setUser(account); setPassword(''); setInviteToken(''); onChange?.();
+      refresh(); setPassword(''); setInviteToken(''); onChange?.();
     } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
     finally { setBusy(false); }
   }
 
   async function signOut() {
     setBusy(true); setError('');
-    try { await logoutAccount(); setUser(null); setPassword(''); onChange?.(); }
+    try { await logoutAccount(); refresh(); setPassword(''); onChange?.(); }
     catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
     finally { setBusy(false); }
   }
 
-  return <section aria-label="Учётная запись" style={{ maxWidth: 520, width: '100%', padding: 24, margin: '0 auto', color: 'var(--text-primary)' }}>
+  return <section aria-label="Учётная запись" style={{ maxWidth: user?.role === 'admin' ? 1000 : 520, width: '100%', boxSizing: 'border-box', padding: 'clamp(12px, 3vw, 24px)', margin: '0 auto', color: 'var(--text-primary)' }}>
     <h2 style={{ margin: '0 0 12px' }}>Учётная запись</h2>
     <p style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>Войдите, чтобы открывать проекты, доступ к которым разрешён вашему аккаунту. Ссылки для анонимного просмотра и редактирования работают без регистрации.</p>
     {loading ? <p role="status">Проверяем вход…</p> : user ? <div style={{ display: 'grid', gap: 16 }}>
@@ -120,10 +113,11 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
         <p style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere', marginBottom: 0 }}>{user.email}</p>
         <p style={{ color: 'var(--text-muted)', marginBottom: 0 }}>{user.role === 'admin' ? 'Администратор' : 'Пользователь'}</p>
       </div>
-      {user.role === 'admin' && <section aria-label="Приглашения на регистрацию" style={{ display: 'grid', gap: 14 }}>
-        <h3 style={{ margin: '12px 0 0' }}>Панель администратора</h3>
+      {(canInvite || invitations.length > 0 || invitationsLoading) && <section aria-label="Приглашения на регистрацию" style={{ display: 'grid', gap: 14 }}>
+        <h3 style={{ margin: '12px 0 0' }}>Приглашения на регистрацию</h3>
+        {user.limits && <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>Лимит выданных приглашений за всё время: {user.limits.invitationLimit === null ? 'без ограничений' : user.limits.invitationLimit}. Использованные и отозванные приглашения учитываются в лимите.</p>}
         <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>Создавайте одноразовые приглашения для новых аккаунтов. Скопируйте новую ссылку сразу: после закрытия панели её нельзя получить повторно. Доступ к конкретным проектам задаётся отдельно.</p>
-        <button type="button" className="gold-button" disabled={busy || invitationBusy || invitationsLoading} onClick={createInvitation}>{invitationBusy ? 'Подождите…' : 'Создать приглашение'}</button>
+        {canInvite && <button type="button" className="gold-button" disabled={busy || invitationBusy || invitationsLoading} onClick={createInvitation}>{invitationBusy ? 'Подождите…' : 'Создать приглашение'}</button>}
         <button type="button" className="outline-button" disabled={busy || invitationBusy || invitationsLoading} onClick={refreshInvitations}>Обновить список</button>
         {invitationsLoading && <p role="status">Загружаем приглашения…</p>}
         {invitationError && <p role="alert" style={{ color: 'var(--danger)', margin: 0 }}>{invitationError}</p>}
@@ -139,6 +133,7 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
           </article>;
         })}
       </section>}
+      {user.role === 'admin' && <AdminPanel currentId={user.id}/>}
       <button type="button" className="outline-button" disabled={busy || invitationBusy || invitationsLoading} onClick={signOut}>{busy ? 'Выходим…' : 'Выйти из аккаунта'}</button>
     </div> : <>
       <div aria-label="Способ входа" style={{ display: 'flex', gap: 10, margin: '20px 0', flexWrap: 'wrap' }}>
@@ -157,5 +152,6 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
       </form>
     </>}
     {error && <p role="alert" style={{ color: 'var(--danger)', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{error}</p>}
+    {accountError && <p role="alert" style={{ color: 'var(--danger)', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{accountError}</p>}
   </section>;
 }

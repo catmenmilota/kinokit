@@ -1,0 +1,4 @@
+.guest-identity-overlay{position:fixed;inset:0;z-index:500;background:#0009;display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
+.guest-identity-card{max-width:440px;width:100%;background:var(--surface-panel);color:var(--text-primary);border:1px solid var(--border-color);padding:28px;border-radius:24px;box-shadow:0 24px 90px #0006}
+.guest-identity-card p{line-height:1.6;color:var(--text-muted)}.guest-identity-card form,.guest-identity-card label{display:grid;gap:14px}.guest-identity-card input,.guest-identity-card button{min-height:44px}.guest-identity-card input{width:100%;font-size:16px}
+@media print{.guest-identity-overlay,.presence-bar,.presence-error{display:none!important}}

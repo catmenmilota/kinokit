@@ -1,0 +1,26 @@
+.admin-panel { display:grid; gap:18px; min-width:0; margin-top:24px; color:var(--text-primary); }
+.admin-heading,.admin-account-title,.admin-account-actions { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; }
+.admin-heading h3,.admin-panel h4 { margin:0; }
+.admin-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr)); gap:12px; }
+.admin-metrics article,.admin-account,.admin-traffic { padding:18px; background:var(--surface-panel); border:1px solid var(--border-subtle); border-radius:16px; min-width:0; }
+.admin-metrics article { display:grid; gap:9px; }
+.admin-metrics strong { font-size:23px; font-variant-numeric:tabular-nums; }
+.admin-metrics small,.admin-note,.admin-account-title small { color:var(--text-muted); line-height:1.6; }
+.admin-note { margin:0; font-size:13px; }
+.admin-account { display:grid; gap:14px; }
+.admin-account-title strong,.admin-account-title small { display:block; overflow-wrap:anywhere; }
+.admin-account-title span { color:var(--text-muted); font-size:13px; }
+.admin-account-usage { margin:0; line-height:1.6; }
+.admin-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.admin-fields label { display:grid; gap:8px; font-size:14px; }
+.admin-fields input,.admin-fields select { min-width:0; width:100%; min-height:44px; padding:10px 12px; border:1px solid var(--border-color); border-radius:10px; background:var(--surface-input); color:var(--text-primary); font-size:16px; box-sizing:border-box; }
+.admin-check { display:flex; align-items:center; gap:10px; min-height:44px; }
+.admin-check input { width:18px; height:18px; }
+.admin-panel button { min-height:44px; }
+.admin-error { color:var(--danger); margin:0; overflow-wrap:anywhere; }
+.admin-traffic summary { cursor:pointer; min-height:28px; }
+.admin-table-scroll { overflow:auto; margin-top:12px; }
+.admin-traffic table { width:100%; border-collapse:collapse; font-size:14px; }
+.admin-traffic th,.admin-traffic td { text-align:left; padding:10px; border-bottom:1px solid var(--border-subtle); white-space:nowrap; }
+@media(max-width:600px) { .admin-fields { grid-template-columns:1fr; }.admin-account-actions { align-items:stretch; }.admin-account-actions button { width:100%; }.admin-account,.admin-traffic { padding:14px; } }
+@media print { .admin-panel { display:none!important; } }

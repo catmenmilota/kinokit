@@ -3,6 +3,7 @@ import { characterKey, validateProduction, type ProductionData } from './product
 import { validateDirector, type DirectorData } from './director';
 import { validatePlanning, type PlanningData } from './planning';
 import { validateComments } from './review';
+import { validateScreenplayExport, type ScreenplayExportSettings } from './screenplayExportSettings';
 
 export const BLOCK_LABELS = {
   scene: 'Место и время', action: 'Описание действия', character: 'Имя персонажа',
@@ -31,6 +32,7 @@ export interface Project {
   characters: Character[]; versions: Version[]; updatedAt: string; strictFormatting?: boolean;
   scriptAlignment?: 'left' | 'justify';
   screenplayView?: 'continuous' | 'pages';
+  screenplayExport?: ScreenplayExportSettings;
   development?: DevelopmentData; production?: ProductionData; director?: DirectorData; planning?: PlanningData;
 }
 export function createBlock(type: BlockType = 'action', text = ''): ScriptBlock {
@@ -175,6 +177,7 @@ export function validateProject(value: unknown): Project {
     throw new Error('В проекте повреждены комментарии, персонажи или версии.');
   const project = structuredClone(value) as unknown as Project;
   project.comments = comments;
+  if (value.screenplayExport !== undefined) project.screenplayExport = validateScreenplayExport(value.screenplayExport);
   if (value.development !== undefined) project.development = validateDevelopment(value.development);
   if (value.production !== undefined) project.production = validateProduction(value.production);
   if (value.director !== undefined) project.director = validateDirector(value.director);

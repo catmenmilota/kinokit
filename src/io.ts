@@ -1,9 +1,10 @@
 import initSqlJs, { type Database } from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { DOMParser } from '@xmldom/xmldom';
-import { AlignmentType, Document, Footer, Header, Packer, PageNumber, Paragraph, TextRun } from 'docx';
+import { AlignmentType, Document, Footer, Header, Packer, PageNumber, Paragraph, TabStopType, TextRun } from 'docx';
 import { createBlock, createProject, validateProject, type BlockType, type Project, type ScriptBlock } from './domain';
-import { getDevelopment, type Suggestions } from './development';
+import { DEFAULT_BLOCK_STYLES, getDevelopment, type BlockStyle, type Suggestions } from './development';
+import { getScreenplayBlockNumbers, getScreenplayExportSettings, type ScreenplayExportSettings } from './screenplayExportSettings';
 
 export function exportProject(project: Project): string {
   return JSON.stringify({ format: 'kinokit', version: 1, project }, null, 2);
@@ -161,13 +162,13 @@ export async function importKitspBytes(bytes: Uint8Array, wasmLocation = wasmUrl
 }
 
 const cm = (value: number) => Math.round(value * 567);
-function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptBlock, justify = true): Paragraph[] {
+function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptBlock, justify = true, number?: number, style?: BlockStyle): Paragraph[] {
   if (block.type === 'note' || block.type === 'textnote') return [];
   const uppercase = ['scene','character','transition','participants'].includes(block.type);
   let text = uppercase ? block.text.toLocaleUpperCase('ru') : block.text;
   if (block.type === 'parenthetical' && text.trim() && !text.trim().startsWith('(')) text = `(${text.trim()})`;
   if (block.type === 'title') text = text.replace(/^\s*\(/, '').replace(/\)\s*$/, '');
-  const indent = block.type === 'character' ? { left: cm(6.75) }
+  const indent = !strict && style ? { left: cm(style.indentLeft / 10), right: cm(style.indentRight / 10) } : block.type === 'character' ? { left: cm(6.75) }
     : block.type === 'dialogue' || block.type === 'lyrics' ? { left: cm(3.75), right: cm(3.75) }
     : block.type === 'parenthetical' || block.type === 'title' ? { left: cm(5.5), right: cm(4.5) } : undefined;
   const runs = block.runs?.length && block.runs.map(run=>run.text).join('') === block.text
@@ -182,10 +183,11 @@ function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptB
     runs[runs.length-1] = {...runs[runs.length-1],text:`${runs[runs.length-1].text.trimEnd()})`};
   }
   const paragraph = new Paragraph({
-    children: runs.flatMap(run => run.text.split('\n').map((line,index) => new TextRun({ text: line, break: index ? 1 : undefined,
-        font: 'Courier New', size: 24, bold: !strict && run.bold, italics: !strict && run.italic,
+    children: [ ...(number !== undefined ? [new TextRun({ text: `${number}. `, font: strict ? 'Courier New' : style?.fontFamily ?? 'Courier New', size: strict ? 24 : (style?.fontSize ?? 12) * 2 })] : []),
+      ...runs.flatMap(run => run.text.split('\n').map((line,index) => new TextRun({ text: line, break: index ? 1 : undefined,
+        font: strict ? 'Courier New' : style?.fontFamily ?? 'Courier New', size: strict ? 24 : (style?.fontSize ?? 12) * 2, bold: !strict && run.bold, italics: !strict && run.italic,
         underline: !strict && run.underline ? {} : undefined,
-        highlight: !strict && 'highlight' in run && run.highlight ? 'yellow' : undefined }))),
+        highlight: !strict && 'highlight' in run && run.highlight ? 'yellow' : undefined }))) ],
     indent, alignment: block.type === 'transition' ? AlignmentType.RIGHT : justify && ['action','dialogue','lyrics'].includes(block.type) ? AlignmentType.JUSTIFIED : AlignmentType.LEFT,
     spacing: { before: ['scene', 'action', 'transition', 'title'].includes(block.type)
       || (block.type === 'character' && previous && ['action', 'dialogue', 'lyrics'].includes(previous.type)) ? 240 : 0, after: 0, line: 240 },
@@ -194,8 +196,17 @@ function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptB
   });
   return block.type === 'title' ? [new Paragraph({ text: 'ТИТР:', spacing: { before: 240, after: 240 }, keepNext: true }), paragraph] : [paragraph];
 }
-export function createDocxDocument(project: Project): Document {
-  const title = getDevelopment(project).titlePage;
+export function createDocxDocument(project: Project, fallback?: Partial<ScreenplayExportSettings>): Document {
+  const development = getDevelopment(project);
+  const title = development.titlePage;
+  const settings = getScreenplayExportSettings(project, fallback);
+  const numbers = getScreenplayBlockNumbers(project.blocks);
+  const baseStyle = project.strictFormatting !== false ? DEFAULT_BLOCK_STYLES.action : development.settings.styles.action ?? DEFAULT_BLOCK_STYLES.action;
+  const furnitureRun = (text: string) => new TextRun({ text, font: baseStyle.fontFamily, size: baseStyle.fontSize * 2 });
+  const header = new Paragraph({ alignment: settings.header ? AlignmentType.LEFT : AlignmentType.RIGHT,
+    tabStops: [{ type: TabStopType.RIGHT, position: cm(14.75) }],
+    children: [ ...(settings.header ? [furnitureRun(settings.header)] : []), ...(settings.pageNumbers ? [
+      ...(settings.header ? [furnitureRun('\t')] : []), new TextRun({ children: [PageNumber.CURRENT], font: baseStyle.fontFamily, size: baseStyle.fontSize * 2 }), furnitureRun('.') ] : []) ] });
   const titlePage = [
     new Paragraph({ text: title.title || project.title, alignment: AlignmentType.CENTER, spacing: { before: cm(6), after: 480 } }),
     ...[title.genre, title.author, title.additional].filter(Boolean).map(text => new Paragraph({ text, alignment: AlignmentType.CENTER, spacing: { after: 240 } })),
@@ -207,12 +218,17 @@ export function createDocxDocument(project: Project): Document {
       margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5) } } },
       children: titlePage },
     { properties: { page: { pageNumbers: { start: 1 }, size: { width: cm(21), height: cm(29.7) },
-      margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5), header: cm(1.25) } } },
-      headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT,
-        children: [new TextRun({ children: [PageNumber.CURRENT], font: 'Courier New', size: 24 })] })] }) },
-      footers: { default: new Footer({ children: [] }) },
-      children: project.blocks.flatMap((block, index) => scriptParagraph(block, project.strictFormatting !== false, project.blocks[index - 1], project.scriptAlignment !== 'left')) }] });
+      margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5), header: cm(1.25), footer: cm(0.5) } } },
+      headers: { default: new Header({ children: [header] }) },
+      footers: { default: new Footer({ children: settings.footer ? [new Paragraph({ children: [furnitureRun(settings.footer)], alignment: AlignmentType.LEFT })] : [] }) },
+      children: project.blocks.flatMap((block, index) => {
+        const numbering = numbers.get(block.id);
+        const number = block.type === 'scene' && settings.sceneNumbers ? numbering?.scene
+          : block.type === 'dialogue' && settings.dialogueNumbers ? numbering?.dialogue : undefined;
+        return scriptParagraph(block, project.strictFormatting !== false, project.blocks[index - 1], project.scriptAlignment !== 'left', number,
+          development.settings.styles[block.type] ?? DEFAULT_BLOCK_STYLES[block.type]);
+      }) }] });
 }
-export async function exportDocx(project: Project): Promise<void> {
-  download(await Packer.toBlob(createDocxDocument(project)), `${filename(project.title)}.docx`);
+export async function exportDocx(project: Project, fallback?: Partial<ScreenplayExportSettings>): Promise<void> {
+  download(await Packer.toBlob(createDocxDocument(project, fallback)), `${filename(project.title)}.docx`);
 }

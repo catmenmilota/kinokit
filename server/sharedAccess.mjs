@@ -21,6 +21,7 @@ export function projectForAccess(project, scopes) {
   if (!scopes) return project;
   const has = scope => scopes.includes(scope);
   const result = pick(project, ['id', 'title', 'updatedAt', 'strictFormatting', 'scriptAlignment', 'screenplayView']);
+  if (has('script') && project.screenplayExport) result.screenplayExport = structuredClone(project.screenplayExport);
   result.blocks = has('script') ? structuredClone(project.blocks) : project.blocks.flatMap(block => {
     if (block.type === 'scene' && ['development', 'director', 'schedule', 'production', 'budget'].some(has)) return [pick(block, ['id', 'type', 'text'])];
     // Cast discovery is a schedule/budget dependency; speaker names carry no dialogue text.

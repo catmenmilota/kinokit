@@ -6,9 +6,11 @@ import SharedEntry from './SharedEntry';
 import AccountPanel from './AccountPanel';
 import { readShareUrl } from './sharing';
 import LandingPage from './LandingPage';
+import { recordVisit } from './visits';
 
 function Root(){
   const [hash,setHash]=React.useState(location.hash);
+  React.useEffect(()=>{recordVisit(hash.startsWith('#share/')?'share':hash==='#app'?'home':'landing');},[hash]);
   React.useEffect(()=>{const update=()=>setHash(location.hash);window.addEventListener('hashchange',update);return()=>window.removeEventListener('hashchange',update);},[]);
   const access=React.useMemo(()=>{try{return readShareUrl();}catch{return null;}},[hash]);
   if(access)return <SharedEntry access={access}/>;

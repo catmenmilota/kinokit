@@ -1,8 +1,18 @@
+import { useCallback, useEffect, useState } from 'react';
+
+export interface AccountLimits {
+  storageLimitBytes: number | null;
+  projectLimit: number | null;
+  invitationLimit: number | null;
+}
+
 export interface Account {
   id: string;
   email: string;
   name: string;
   role: 'admin' | 'member';
+  limits?: AccountLimits;
+  disabled?: boolean;
 }
 
 export interface RegistrationInvitation {
@@ -64,10 +74,34 @@ async function accountRequest(path: string, data?: Record<string, string>): Prom
 }
 
 export function fetchAccount(): Promise<Account | null> { return accountRequest('me'); }
-export function registerAccount(email: string, password: string, name: string, inviteToken: string): Promise<Account | null> {
-  return accountRequest('register', { email: email.trim(), password, name: name.trim(), inviteToken: inviteToken.trim() });
+export function notifyAccountChange() { window.dispatchEvent(new Event('kinokit-account-change')); }
+export async function registerAccount(email: string, password: string, name: string, inviteToken: string): Promise<Account | null> {
+  const result = await accountRequest('register', { email: email.trim(), password, name: name.trim(), inviteToken: inviteToken.trim() });
+  notifyAccountChange(); return result;
 }
-export function loginAccount(email: string, password: string): Promise<Account | null> {
-  return accountRequest('login', { email: email.trim(), password });
+export async function loginAccount(email: string, password: string): Promise<Account | null> {
+  const result = await accountRequest('login', { email: email.trim(), password });
+  notifyAccountChange(); return result;
 }
-export async function logoutAccount(): Promise<void> { await accountRequest('logout', {}); }
+export async function logoutAccount(): Promise<void> { await accountRequest('logout', {}); notifyAccountChange(); }
+
+export function useAccount() {
+  const [account, setAccount] = useState<Account | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
+  useEffect(() => {
+    window.addEventListener('kinokit-account-change', refresh);
+    return () => window.removeEventListener('kinokit-account-change', refresh);
+  }, [refresh]);
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError('');
+    fetchAccount().then(value => { if (active) setAccount(value); })
+      .catch(failure => { if (active) setError(failure instanceof Error ? failure.message : String(failure)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [revision]);
+  return { account, loading, error, refresh };
+}

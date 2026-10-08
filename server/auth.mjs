@@ -8,7 +8,7 @@ const scrypt = promisify(scryptCallback);
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const digest = value => createHash('sha256').update(value).digest('hex');
-const publicAccount = ({ id, email, name, role }) => ({ id, email, name, role });
+const publicAccount = ({ id, email, name, role, limits }) => ({ id, email, name, role, limits });
 const publicInvitation = ({ invitationId, createdAt, expiresAt, usedAt }) => ({ invitationId, createdAt, expiresAt, usedAt: usedAt || null });
 const problem = (status, message) => Object.assign(new Error(message), { status });
 export const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -24,11 +24,15 @@ export async function createAuth(directory, saveJson) {
   catch (error) { if (error.code !== 'ENOENT') throw error; data = { version: 1, accounts: [], sessions: [] }; }
   data.invitations ||= [];
   // Older prototype stores had no roles: the first account becomes the administrator.
-  data.accounts = data.accounts.map((account, index) => ({ ...account,
-    role: account.role === 'admin' ? 'admin' : account.role === undefined && index === 0 ? 'admin' : 'member' }));
-  // Legacy invitations issued by room owners cannot bypass administrator-only registration.
+  data.accounts = data.accounts.map((account, index) => {
+    const role = account.role === 'admin' ? 'admin' : account.role === undefined && index === 0 ? 'admin' : 'member';
+    return { ...account, role, disabled: account.disabled === true,
+      limits: { storageLimitBytes: null, projectLimit: null, invitationLimit: role === 'admin' ? null : 0, ...account.limits },
+      invitationsIssued: account.invitationsIssued ?? data.invitations.filter(item => item.creatorId === account.id).length };
+  });
+  // Legacy room-bound invitations remain invalid; delegated invitations are account-bound.
   data.invitations = data.invitations.filter(invitation => !invitation.roomId
-    && data.accounts.some(account => account.id === invitation.creatorId && account.role === 'admin'));
+    && data.accounts.some(account => account.id === invitation.creatorId));
   let pending = Promise.resolve();
   const attempts = new Map();
   async function serial(action) {
@@ -59,7 +63,7 @@ export async function createAuth(directory, saveJson) {
     const value = cookieToken(req);
     if (!value) return null;
     const found = data.sessions.find(item => item.hash === digest(value) && item.expiresAt > Date.now());
-    return found ? data.accounts.find(account => account.id === found.accountId) || null : null;
+    return found ? data.accounts.find(account => account.id === found.accountId && !account.disabled) || null : null;
   }
   async function persist(next) { await saveJson(file, next); data = next; }
   function registrationInvitation(value) {
@@ -69,7 +73,8 @@ export async function createAuth(directory, saveJson) {
     const candidate = digest(value);
     const same = stored => timingSafeEqual(Buffer.from(candidate, 'hex'), Buffer.from(stored, 'hex'));
     if (!data.accounts.length && bootstrapToken && same(digest(bootstrapToken))) return null;
-    const invitation = data.invitations.find(item => !item.usedAt && Date.parse(item.expiresAt) > Date.now() && same(item.tokenHash));
+    const invitation = data.invitations.find(item => !item.usedAt && Date.parse(item.expiresAt) > Date.now() && same(item.tokenHash)
+      && data.accounts.some(account => account.id === item.creatorId && !account.disabled));
     if (!invitation) throw problem(403, 'Приглашение недействительно, истекло или уже использовано.');
     return invitation;
   }
@@ -77,33 +82,89 @@ export async function createAuth(directory, saveJson) {
     const value = randomBytes(32).toString('base64url');
     const old = cookieToken(req);
     await serial(async () => {
+      if (!data.accounts.some(item => item.id === account.id && !item.disabled)) throw problem(401, 'Учётная запись отключена.');
       const next = { ...data, sessions: data.sessions.filter(item => item.expiresAt > Date.now() && (!old || item.hash !== digest(old))) };
       next.sessions.push({ hash: digest(value), accountId: account.id, expiresAt: Date.now() + lifetime });
+      next.accounts = next.accounts.map(item => item.id === account.id ? { ...item, lastLoginAt: new Date().toISOString() } : item);
       await persist(next);
     });
     cookie(req, res, value, Math.floor(lifetime / 1000));
     return { user: publicAccount(account) };
   }
   return {
+    async requireAdmin(req) {
+      const account = await session(req);
+      if (!account || account.role !== 'admin') throw problem(403, 'Доступно только администратору.');
+      return publicAccount(account);
+    },
+    async accounts() {
+      await pending.catch(() => {});
+      return data.accounts.map(account => ({ ...publicAccount(account), disabled: account.disabled,
+        createdAt: account.createdAt || null, lastLoginAt: account.lastLoginAt || null,
+        invitationsIssued: account.invitationsIssued }));
+    },
+    async limits(accountId) {
+      await pending.catch(() => {});
+      const account = data.accounts.find(item => item.id === accountId);
+      if (!account) return null;
+      if (account.disabled) throw problem(403, 'Учётная запись владельца проекта отключена.');
+      return account.limits;
+    },
+    async updateAccount(req, accountId, input) {
+      const administrator = await session(req);
+      if (!administrator || administrator.role !== 'admin') throw problem(403, 'Доступно только администратору.');
+      return serial(async () => {
+        if (!data.accounts.some(item => item.id === administrator.id && item.role === 'admin' && !item.disabled)) throw problem(403, 'Доступно только администратору.');
+        const account = data.accounts.find(item => item.id === accountId);
+        if (!account) throw problem(404, 'Учётная запись не найдена.');
+        if (!input || typeof input !== 'object' || Array.isArray(input)) throw problem(400, 'Некорректные настройки аккаунта.');
+        const updated = { ...account, limits: { ...account.limits } };
+        if (input.disabled !== undefined) {
+          if (typeof input.disabled !== 'boolean') throw problem(400, 'Некорректный статус аккаунта.');
+          updated.disabled = input.disabled;
+        }
+        if (input.role !== undefined) {
+          if (!['admin', 'member'].includes(input.role)) throw problem(400, 'Некорректная роль.');
+          updated.role = input.role;
+        }
+        if (input.limits !== undefined) {
+          if (!input.limits || typeof input.limits !== 'object' || Array.isArray(input.limits)) throw problem(400, 'Некорректные лимиты.');
+          for (const [key, value] of Object.entries(input.limits)) {
+            if (!['storageLimitBytes', 'projectLimit', 'invitationLimit'].includes(key)
+              || (value !== null && (!Number.isSafeInteger(value) || value < 0))) throw problem(400, 'Лимит должен быть целым неотрицательным числом или null.');
+            updated.limits[key] = value;
+          }
+        }
+        if (account.role === 'admin' && (updated.role !== 'admin' || updated.disabled)
+          && !data.accounts.some(item => item.id !== accountId && item.role === 'admin' && !item.disabled)) throw problem(409, 'Нельзя отключить или понизить последнего администратора.');
+        await persist({ ...data, accounts: data.accounts.map(item => item.id === accountId ? updated : item),
+          sessions: updated.disabled ? data.sessions.filter(item => item.accountId !== accountId) : data.sessions });
+        return { ...publicAccount(updated), disabled: updated.disabled, createdAt: updated.createdAt || null,
+          lastLoginAt: updated.lastLoginAt || null, invitationsIssued: updated.invitationsIssued };
+      });
+    },
     account: async req => { const account = await session(req); return account ? publicAccount(account) : null; },
-    find: async email => { await pending.catch(() => {}); const account = data.accounts.find(item => item.email === normalizeEmail(email)); return account ? publicAccount(account) : null; },
+    find: async email => { await pending.catch(() => {}); const account = data.accounts.find(item => item.email === normalizeEmail(email) && !item.disabled); return account ? publicAccount(account) : null; },
     async handle(path, req, res, input) {
       const invitationRoute = /^invitations(?:\/([a-f0-9]{32}))?$/.exec(path);
       if (invitationRoute) {
         const administrator = await session(req);
-        if (!administrator || administrator.role !== 'admin') throw problem(403, 'Приглашения создаёт и отзывает только администратор.');
+        if (!administrator) throw problem(401, 'Войдите, чтобы управлять приглашениями.');
         const invitationId = invitationRoute[1];
-        if (!invitationId && req.method === 'GET') return { status: 200, body: { invitations: data.invitations.map(publicInvitation) } };
+        if (!invitationId && req.method === 'GET') return { status: 200, body: { invitations: data.invitations.filter(item => administrator.role === 'admin' || item.creatorId === administrator.id).map(publicInvitation) } };
         if (!invitationId && req.method === 'POST') return serial(async () => {
-          if (data.invitations.length >= 1000) throw problem(400, 'Достигнут лимит приглашений. Удалите старые приглашения.');
+          const issuer = data.accounts.find(item => item.id === administrator.id && !item.disabled);
+          if (!issuer) throw problem(403, 'Учётная запись отключена.');
+          if (issuer.limits.invitationLimit !== null && issuer.invitationsIssued >= issuer.limits.invitationLimit) throw problem(403, 'Лимит выданных приглашений исчерпан.');
+          if (data.invitations.length >= 10000) throw problem(400, 'Достигнут лимит хранения приглашений. Удалите старые приглашения.');
           const inviteToken = randomBytes(32).toString('base64url');
           const invitation = { invitationId: randomBytes(16).toString('hex'), creatorId: administrator.id, tokenHash: digest(inviteToken),
             createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + invitationLifetime).toISOString(), usedAt: null };
-          await persist({ ...data, invitations: [...data.invitations, invitation] });
+          await persist({ ...data, invitations: [...data.invitations, invitation], accounts: data.accounts.map(item => item.id === issuer.id ? { ...item, invitationsIssued: item.invitationsIssued + 1 } : item) });
           return { status: 201, body: { ...publicInvitation(invitation), inviteToken } };
         });
         if (invitationId && req.method === 'DELETE') return serial(async () => {
-          if (!data.invitations.some(item => item.invitationId === invitationId)) throw problem(404, 'Приглашение не найдено.');
+          if (!data.invitations.some(item => item.invitationId === invitationId && (administrator.role === 'admin' || item.creatorId === administrator.id))) throw problem(404, 'Приглашение не найдено.');
           await persist({ ...data, invitations: data.invitations.filter(item => item.invitationId !== invitationId) });
           return { status: 204 };
         });
@@ -131,11 +192,14 @@ export async function createAuth(directory, saveJson) {
         registrationInvitation(input.inviteToken);
         const salt = randomBytes(16).toString('hex');
         const passwordHash = (await scrypt(password, salt, 64)).toString('hex');
-        const account = { id: randomBytes(16).toString('hex'), email, name, salt, passwordHash, role: 'member' };
+        const account = { id: randomBytes(16).toString('hex'), email, name, salt, passwordHash, role: 'member', disabled: false,
+          createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString(), invitationsIssued: 0,
+          limits: { storageLimitBytes: null, projectLimit: null, invitationLimit: 0 } };
         const sessionToken = randomBytes(32).toString('base64url');
         await serial(async () => {
           const invitation = registrationInvitation(input.inviteToken);
           account.role = invitation ? 'member' : 'admin';
+          if (account.role === 'admin') account.limits.invitationLimit = null;
           if (data.accounts.some(item => item.email === email)) throw problem(409, 'Учётная запись с этим email уже существует.');
           const usedAt = new Date().toISOString();
           await persist({ ...data, accounts: [...data.accounts, account],
@@ -150,7 +214,7 @@ export async function createAuth(directory, saveJson) {
       const account = data.accounts.find(item => item.email === email);
       const actual = await scrypt(password, account?.salt || 'invalid-account-salt', 64);
       const expected = account ? Buffer.from(account.passwordHash, 'hex') : Buffer.alloc(64);
-      if (!account || !timingSafeEqual(actual, expected)) throw problem(401, 'Неверный email или пароль.');
+      if (!account || account.disabled || !timingSafeEqual(actual, expected)) throw problem(401, 'Неверный email или пароль, либо аккаунт отключён.');
       return { status: 200, body: await signIn(req, res, account) };
     },
   };

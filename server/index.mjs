@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path';
 import { createAuth } from './auth.mjs';
 import { assertRequestOrigin } from './requestOrigin.mjs';
 import { createPresence, linkOptions, projectForAccess } from './sharedAccess.mjs';
+import { createMetrics, roomInventory, accountUsage, assertQuota } from './adminMetrics.mjs';
 
 const directory = resolve(process.env.KINOKIT_DATA_DIR || '/data');
 const port = Number(process.env.PORT || 8787);
@@ -137,10 +138,59 @@ function send(res, status, value) {
 
 await mkdir(directory, { recursive: true, mode: 0o700 });
 const auth = await createAuth(directory, saveJson);
+const metrics = await createMetrics(directory, saveJson);
+let quotaQueue = Promise.resolve();
+async function quotaSerial(action) {
+  const pending = quotaQueue.catch(() => {}).then(action);
+  quotaQueue = pending;
+  return pending;
+}
 const server = createServer(async (req, res) => {
+  metrics.recordRequest(req, res);
   try {
     assertRequestOrigin(req);
     const path = new URL(req.url, 'http://localhost').pathname;
+    if (path === '/api/visits' && req.method === 'POST') {
+      metrics.visit(await body(req));
+      send(res, 204);
+      return;
+    }
+    if (path === '/api/projects' && req.method === 'GET') {
+      const account = await auth.account(req);
+      if (!account) throw problem(401, 'Войдите, чтобы увидеть серверные проекты.');
+      const inventory = await roomInventory(directory);
+      const projects = inventory.rooms.flatMap(({ room }) => {
+        const member = (room.members || []).find(item => item.accountId === account.id);
+        const access = room.ownerAccountId === account.id ? 'owner' : member?.permission;
+        if (!access) return [];
+        return [{ roomId: room.roomId, title: room.project.title, updatedAt: room.project.updatedAt, permission: access,
+          sceneCount: room.project.blocks.filter(block => block.type === 'scene').length,
+          dayCount: Array.isArray(room.project.production?.days) ? room.project.production.days.length : 0 }];
+      }).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      send(res, 200, { projects });
+      return;
+    }
+    const adminRoute = /^\/api\/admin\/(stats|accounts)(?:\/([a-f0-9]{32}))?$/.exec(path);
+    if (adminRoute) {
+      await auth.requireAdmin(req);
+      const [, resource, accountId] = adminRoute;
+      if (resource === 'stats' && !accountId && req.method === 'GET') {
+        send(res, 200, await metrics.stats(auth, await roomInventory(directory)));
+        return;
+      }
+      if (resource === 'accounts' && !accountId && req.method === 'GET') {
+        const inventory = await roomInventory(directory);
+        send(res, 200, { accounts: (await auth.accounts()).map(account => ({ ...account,
+          usage: { ...accountUsage(inventory, account.id), invitationsIssued: account.invitationsIssued } })) });
+        return;
+      }
+      if (resource === 'accounts' && accountId && req.method === 'PATCH') {
+        const account = await auth.updateAccount(req, accountId, await body(req));
+        send(res, 200, { ...account, usage: { ...accountUsage(await roomInventory(directory), accountId), invitationsIssued: account.invitationsIssued } });
+        return;
+      }
+      throw problem(405, 'Метод не поддерживается.');
+    }
     const authRoute = /^\/api\/auth\/(register|login|me|logout|invitations(?:\/[a-f0-9]{32})?)$/.exec(path);
     if (authRoute) {
       const input = req.method === 'POST' && authRoute[1] !== 'logout' ? await body(req) : undefined;
@@ -154,7 +204,10 @@ const server = createServer(async (req, res) => {
       const ownerToken = token();
       const account = await auth.account(req);
       const room = { version: 1, roomId: id(), ownerHash: hash(ownerToken), ownerAccountId: account?.id || null, revision: 1, project, links: [], members: [] };
-      await saveRoom(room);
+      await quotaSerial(async () => {
+        await assertQuota(directory, auth, account?.id, room);
+        await saveRoom(room);
+      });
       send(res, 201, { ...snapshot(room, { permission: 'owner' }), ownerToken });
       return;
     }
@@ -181,9 +234,13 @@ const server = createServer(async (req, res) => {
         if (data.revision !== room.revision) { send(res, 409, { ...snapshot(room, access), error: 'Проект уже изменён другим участником.' }); return; }
         const project = validateProject(data.project);
         if (project.id !== room.project.id) throw problem(400, 'Нельзя заменить идентификатор совместного проекта.');
+        const next = { ...room, project, revision: room.revision + 1 };
+        await quotaSerial(async () => {
+          await assertQuota(directory, auth, room.ownerAccountId, next, room);
+          await saveRoom(next);
+        });
         room.project = project;
-        room.revision += 1;
-        await saveRoom(room);
+        room.revision = next.revision;
         send(res, 200, snapshot(room, access));
         return;
       }
@@ -199,14 +256,14 @@ const server = createServer(async (req, res) => {
           const member = { accountId: account.id, email: account.email, name: account.name, permission: data.permission };
           if (!room.members.some(item => item.accountId === account.id) && room.members.length >= 256) throw problem(400, 'Достигнут лимит участников.');
           room.members = [...room.members.filter(item => item.accountId !== account.id), member];
-          await saveRoom(room);
+          await quotaSerial(async () => { const previous = await readRoom(room.roomId); await assertQuota(directory, auth, room.ownerAccountId, room, previous); await saveRoom(room); });
           send(res, 201, member);
           return;
         }
         if (linkId && req.method === 'DELETE') {
           if (!room.members.some(item => item.accountId === linkId)) throw problem(404, 'Участник не найден.');
           room.members = room.members.filter(item => item.accountId !== linkId);
-          await saveRoom(room);
+          await quotaSerial(async () => { const previous = await readRoom(room.roomId); await assertQuota(directory, auth, room.ownerAccountId, room, previous); await saveRoom(room); });
           send(res, 204);
           return;
         }
@@ -220,14 +277,14 @@ const server = createServer(async (req, res) => {
           const capability = token();
           const link = { linkId: id(), permission: data.permission, createdAt: new Date().toISOString(), tokenHash: hash(capability), ...linkOptions(data) };
           room.links.push(link);
-          await saveRoom(room);
+          await quotaSerial(async () => { const previous = await readRoom(room.roomId); await assertQuota(directory, auth, room.ownerAccountId, room, previous); await saveRoom(room); });
           send(res, 201, { ...publicLink(link), token: capability });
           return;
         }
         if (linkId && req.method === 'DELETE') {
           if (!room.links.some(link => link.linkId === linkId)) throw problem(404, 'Ссылка не найдена.');
           room.links = room.links.filter(link => link.linkId !== linkId);
-          await saveRoom(room);
+          await quotaSerial(async () => { const previous = await readRoom(room.roomId); await assertQuota(directory, auth, room.ownerAccountId, room, previous); await saveRoom(room); });
           send(res, 204);
           return;
         }
