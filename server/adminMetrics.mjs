@@ -9,6 +9,7 @@ const problem = (status, message) => Object.assign(new Error(message), { status 
 export async function roomInventory(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
   const rooms = [];
+  const historyBytes = new Map();
   let dataBytes = 0;
   for (const entry of entries) {
     if (!entry.isFile()) continue;
@@ -16,6 +17,8 @@ export async function roomInventory(directory) {
     let info;
     try { info = await stat(file); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     dataBytes += info.size;
+    const history = /^([a-f0-9]{32})\.history\.json$/.exec(entry.name);
+    if (history) historyBytes.set(history[1], info.size);
     if (!/^[a-f0-9]{32}\.json$/.test(entry.name)) continue;
     // Reads and writes use atomic rename, so a scan sees a complete room snapshot.
     let room;
@@ -23,6 +26,7 @@ export async function roomInventory(directory) {
     catch (error) { if (error.code === 'ENOENT') continue; throw error; }
     if (room.roomId && room.project) rooms.push({ room, bytes: Buffer.byteLength(JSON.stringify(room)) });
   }
+  for (const item of rooms) item.bytes += historyBytes.get(item.room.roomId) || 0;
   return { rooms, dataBytes };
 }
 
@@ -31,7 +35,7 @@ export function accountUsage(inventory, accountId) {
   return { projects: owned.length, storageBytes: owned.reduce((sum, item) => sum + item.bytes, 0) };
 }
 
-export async function assertQuota(directory, auth, accountId, nextRoom, previousRoom) {
+export async function assertQuota(directory, auth, accountId, nextRoom, previousRoom, extraStorageBytes = 0) {
   if (!accountId) return;
   const limits = await auth.limits(accountId);
   if (!limits) throw problem(403, 'Учётная запись владельца проекта не найдена.');
@@ -41,8 +45,8 @@ export async function assertQuota(directory, auth, accountId, nextRoom, previous
   const oldBytes = previousRoom ? Buffer.byteLength(JSON.stringify(previousRoom)) : 0;
   if (!previousRoom && limits.projectLimit !== null && usage.projects >= limits.projectLimit) throw problem(403, 'Лимит серверных проектов исчерпан.');
   // A lowered quota never deletes existing work and permits changes that shrink it.
-  if (limits.storageLimitBytes !== null && usage.storageBytes + nextBytes - oldBytes > limits.storageLimitBytes
-    && nextBytes > oldBytes) throw problem(403, 'Лимит места владельца проекта исчерпан. Уменьшите проект или обратитесь к администратору.');
+  if (limits.storageLimitBytes !== null && usage.storageBytes + nextBytes - oldBytes + extraStorageBytes > limits.storageLimitBytes
+    && nextBytes - oldBytes + extraStorageBytes > 0) throw problem(403, 'Лимит места владельца проекта исчерпан (включая историю). Обратитесь к администратору или уменьшите объём данных.');
 }
 
 export async function createMetrics(directory, saveJson) {

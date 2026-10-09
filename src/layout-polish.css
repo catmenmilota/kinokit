@@ -1,0 +1,67 @@
+/* Align interface controls without changing screenplay or printed documents. */
+@media screen {
+  .app {--panel-gutter:24px}
+  .app .main {min-width:0;min-height:0}
+  .app .editor-heading {padding-inline:var(--panel-gutter)}
+  .app .main>:is(.home-panel,.projects-panel,.development-panel,.director-panel,.budget-panel,.planning-panel,.characters-panel,.shooting-panel,.sharing-panel,.dashboard-content,.statistics-panel) {
+    width:100%;min-width:0;min-height:0;flex:1 1 0;height:auto;margin-inline:0;max-width:none;
+    padding-inline:var(--panel-gutter);box-sizing:border-box;
+  }
+  .app .main>.production-panel {padding-inline:var(--panel-gutter)!important}
+  .app .topbar {align-items:center}
+  .app .project-name {min-width:0;flex:1}
+  .app .project-name input {min-width:0;max-width:100%;box-sizing:border-box}
+  .app .top-actions {flex-shrink:0;align-items:center}
+  .app .editor-heading {align-items:center;flex-shrink:0}
+  .app .editor-heading>div:first-child {min-width:0}
+  .app .editor-heading h1 {overflow-wrap:anywhere}
+  .app .save-indicator {flex-shrink:0;align-self:center}
+  .app :is(.character-rename,.version-create,.dev-button-row,.director-actions,.shooting-export) {align-items:center;gap:12px}
+  .app :is(.character-rename,.version-create) input {min-width:0;min-height:44px;margin:0}
+  .app :is(.character-rename,.version-create) button {min-height:44px;margin:0}
+  .app :is(.shooting-filters,.shooting-add,.preferences-fields,.character-fields) label {min-width:0}
+  .app :is(.shooting-filters,.shooting-add) :is(input,select,button) {min-height:44px;box-sizing:border-box}
+  .app :is(.shooting-filters,.shooting-add) {align-items:end}
+  .app :is(.character-detail,.character-directory,.version-log-copy,.shooting-heading) h2 {line-height:1.3}
+  .app :is(.shooting-heading,.dev-section-header,.character-directory-heading) {gap:16px}
+  .app .home-panel {width:100%;min-width:0;align-items:stretch;padding:24px;gap:24px}
+  .app .home-panel>* {min-width:0;flex-shrink:0}
+  .app :is(.home-current,.home-library,.home-onboarding) {width:100%;min-width:0;padding:24px}
+  .app :is(.home-intro,.home-section-heading) {align-items:center;gap:16px}
+  .app .home-guide-grid {grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;align-items:stretch}
+  .app .home-current-stats {grid-template-columns:repeat(5,minmax(0,1fr));align-items:stretch}
+  .app .home-current-stats button {min-width:0;overflow-wrap:anywhere}
+  .app .home-library-controls {display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,280px);align-items:end;gap:16px}
+  .app .home-source-tabs {min-width:0;align-self:end;align-items:center}
+  .app .home-source-tabs button {min-height:40px}
+  .app .home-search {width:100%;min-width:0}
+  .app .home-search input {width:100%;min-height:48px}
+  .app .home-project-grid {align-items:stretch}
+  .app .home-project-card>div {align-items:center;gap:8px}
+  .app .home-project-card button {min-height:40px}
+  .app .home-project-card small {display:block;min-height:20px}
+  .app :is(.home-actions,.home-section-heading) button {min-height:44px}
+  @media(max-width:1250px) {
+    .app .home-guide-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .app .home-guide-grid article:last-child {grid-column:1/-1}
+    .app .home-library-controls {grid-template-columns:1fr}
+    .app .home-search {max-width:none}
+  }
+  @media(max-width:760px) {
+    .app {--panel-gutter:16px}
+    .app .topbar {gap:8px}
+    .app .editor-heading {align-items:flex-start}
+    .app .save-indicator {flex-shrink:1;align-self:flex-start;min-width:0}
+    .app .character-rename {align-items:stretch}
+    .app .home-panel {padding:16px;gap:18px}
+    .app :is(.home-current,.home-library,.home-onboarding) {padding:16px}
+    .app .home-current-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .app .home-current-stats button:last-child {grid-column:1/-1}
+    .app .home-project-card>div button {flex:1;white-space:normal}
+  }
+  @media(max-width:420px) {
+    .app .home-guide-grid {grid-template-columns:1fr}
+    .app .home-source-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
+    .app .home-source-tabs button {min-width:0;white-space:normal}
+  }
+}

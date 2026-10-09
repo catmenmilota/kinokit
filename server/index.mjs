@@ -6,6 +6,7 @@ import { createAuth } from './auth.mjs';
 import { assertRequestOrigin } from './requestOrigin.mjs';
 import { createPresence, linkOptions, projectForAccess } from './sharedAccess.mjs';
 import { createMetrics, roomInventory, accountUsage, assertQuota } from './adminMetrics.mjs';
+import { readHistory, historyMetadata, prepareHistory, commitHistory, removeHistory, requireHistoryAccess } from './projectHistory.mjs';
 
 const directory = resolve(process.env.KINOKIT_DATA_DIR || '/data');
 const port = Number(process.env.PORT || 8787);
@@ -219,13 +220,14 @@ const server = createServer(async (req, res) => {
       const account = await auth.account(req);
       const room = { version: 1, roomId: id(), ownerHash: hash(ownerToken), ownerAccountId: account?.id || null, revision: 1, project, links: [], members: [] };
       await quotaSerial(async () => {
-        await assertQuota(directory, auth, account?.id, room);
-        await saveRoom(room);
+        const prepared = await prepareHistory(directory, null, room, account?.name || 'Владелец по ссылке');
+        await assertQuota(directory, auth, account?.id, room, undefined, prepared.extraBytes);
+        await commitHistory(directory, saveJson, null, room, prepared, saveRoom);
       });
       send(res, 201, { ...snapshot(room, { permission: 'owner' }), ownerToken });
       return;
     }
-    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members|presence|bookmark)(?:\/([A-Za-z0-9_-]{8,80}))?)?$/.exec(path);
+    const route = /^\/api\/rooms\/([a-f0-9]{32})(?:\/(links|members|presence|bookmark|history)(?:\/([A-Za-z0-9_-]{8,80}))?)?$/.exec(path);
     if (!route) throw problem(404, 'Адрес не найден.');
     const [, roomId, collection, linkId] = route;
     // Read mutation bodies before holding the room queue, so slow uploads do not block other clients.
@@ -233,6 +235,16 @@ const server = createServer(async (req, res) => {
     await serial(roomId, async () => {
       const room = await readRoom(roomId);
       const access = await permission(req, room);
+      if (collection === 'history') {
+        requireHistoryAccess(access);
+        if (req.method !== 'GET') throw problem(405, 'История записывается при сохранении проекта.');
+        const history = await readHistory(directory, room);
+        if (!linkId) { send(res, 200, { entries: history.entries.map(historyMetadata).reverse() }); return; }
+        const entry = history.entries.find(item => item.id === linkId);
+        if (!entry) throw problem(404, 'Момент истории не найден.');
+        send(res, 200, entry);
+        return;
+      }
       if (collection === 'bookmark' && !linkId && req.method === 'POST') {
         const account = await auth.account(req);
         if (!account) throw problem(401, 'Войдите, чтобы сохранить проект в «Доступные мне».');
@@ -252,7 +264,10 @@ const server = createServer(async (req, res) => {
       if (!collection && req.method === 'GET') { send(res, 200, snapshot(room, access)); return; }
       if (!collection && req.method === 'DELETE') {
         if (access.permission !== 'owner') throw problem(403, 'Удалить серверный проект может только владелец.');
-        await quotaSerial(() => unlink(join(directory, `${roomId}.json`)));
+        await quotaSerial(async () => {
+          await unlink(join(directory, `${roomId}.json`));
+          await removeHistory(directory, roomId);
+        });
         send(res, 204); return;
       }
       if (!collection && req.method === 'PUT') {
@@ -263,8 +278,11 @@ const server = createServer(async (req, res) => {
         if (project.id !== room.project.id) throw problem(400, 'Нельзя заменить идентификатор совместного проекта.');
         const next = { ...room, project, revision: room.revision + 1 };
         await quotaSerial(async () => {
-          await assertQuota(directory, auth, room.ownerAccountId, next, room);
-          await saveRoom(next);
+          const account = await auth.account(req);
+          const author = account?.name || (access.permission === 'owner' ? 'Владелец по ссылке' : 'Анонимный редактор');
+          const prepared = await prepareHistory(directory, room, next, author);
+          await assertQuota(directory, auth, room.ownerAccountId, next, room, prepared.extraBytes);
+          await commitHistory(directory, saveJson, room, next, prepared, saveRoom);
         });
         room.project = project;
         room.revision = next.revision;
