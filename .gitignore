@@ -5,6 +5,16 @@ builds/
 coverage/
 *.tsbuildinfo
 *.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+backups/
+.agents/
+.codex/
 .env
 .env.*
 !.env.example
