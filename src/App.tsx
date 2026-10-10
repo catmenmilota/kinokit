@@ -42,6 +42,7 @@ import './mobile-panels.css';
 import './mobile.css';
 import './notebook-theme.css';
 import './layout-polish.css';
+import './controls.css';
 
 type Tab = 'home'|'projects'|'script'|'characters'|'versions'|'stats'|'schedule'|'calls'|'director'|'budget'|'notes'|'tasks'|'sharing'|'account'|'footage'|'editing'|'progress'|DevelopmentMode;
 const navigation:{key:Tab;label:string;icon:string;group:string}[]=[

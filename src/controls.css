@@ -1,0 +1,44 @@
+/* Shared screen controls for editor search, project history and preferences. */
+@media screen {
+  .app {--control-radius:12px;--control-shadow:0 0 0 transparent}
+  :root[data-preset=notebook] .app {--control-radius:14px 10px 16px 9px;--control-shadow:2px 2px 0 var(--notebook-shadow)}
+  .app .main>.presence-bar {padding:8px var(--panel-gutter,24px) 12px;gap:10px;min-height:44px;flex-shrink:0;align-items:center}
+  .app .presence-label,.app .presence-bar>small {font-size:12px;line-height:1.5;color:var(--text-muted)}
+  .app .script-main .toolbar {margin-inline:var(--panel-gutter,24px)}
+  .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button) {
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    min-height:40px;padding:9px 14px;margin-block:0;
+    border:1px solid var(--border-color);border-radius:var(--control-radius);
+    background:var(--surface-panel);color:var(--text-primary);box-shadow:var(--control-shadow);
+    font-family:inherit;font-size:13px;font-weight:600;line-height:1.4;
+  }
+  .app .editor-search-launch {white-space:nowrap}
+  .app .editor-search-launch[aria-expanded=true],.app .preferences-panel .dev-tabbar button.selected {
+    background:var(--accent-soft);border-color:var(--accent);color:var(--accent);
+  }
+  .app :is(.versions-panel,.preferences-panel) button.gold-button {
+    background:var(--accent-fill);border-color:var(--accent);color:var(--accent-text);
+  }
+  .app :is(.editor-search-launch,.versions-panel button,.preferences-panel button):hover:not(:disabled) {
+    border-color:var(--accent);filter:none;
+  }
+  .app :is(.versions-panel,.preferences-panel) :is(input:not([type=checkbox]):not([type=radio]),select) {
+    min-height:44px;padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--control-radius);
+    background:var(--surface-input);color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.5;
+    box-sizing:border-box;
+  }
+  .app .preferences-fields>label:not(.dev-checkbox) {display:grid;gap:8px;align-content:start;min-width:0}
+  .app .preferences-fields .dev-checkbox {display:flex;align-items:center;gap:10px;min-height:44px;margin:0;font-size:13px;line-height:1.5}
+  .app .preferences-fields .dev-checkbox input {width:16px;height:16px;margin:0;flex-shrink:0;accent-color:var(--accent-fill)}
+  .app .preferences-panel .dev-tabbar {gap:8px;padding-block:8px;align-items:center}
+  .app .preferences-panel .dev-section-header {align-items:center;gap:16px}
+  .app :is(.versions-detail,.versions-item,.versions-confirm,.versions-error) {border-radius:var(--control-radius);box-shadow:var(--control-shadow)}
+  .app .versions-item.selected {box-shadow:inset 3px 0 var(--accent),var(--control-shadow)}
+  .app .versions-checkpoint>button {min-height:44px}
+  @media(max-width:760px) {
+    .app .script-main .toolbar {margin-inline:6px}
+    .app .main>.presence-bar {flex-wrap:nowrap;overflow-x:auto;padding-inline:var(--panel-gutter,16px)}
+    .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button) {min-height:44px}
+    .app :is(.versions-panel,.preferences-panel) :is(input:not([type=checkbox]):not([type=radio]),select) {font-size:16px}
+  }
+}

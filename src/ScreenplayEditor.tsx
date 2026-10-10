@@ -410,7 +410,7 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
         <button className="icon-button" title="Комментарий к выделению или блоку · Ctrl+Alt+M" aria-label="Добавить комментарий" onMouseDown={event=>event.preventDefault()} onClick={()=>{if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);window.requestAnimationFrame(()=>commentInput.current?.focus());}}>✎</button>
         <button className="icon-button" aria-pressed={split} title="Две панели редактирования · F2" onClick={toggleSplit}>▥</button>
         <select className="screenplay-view-select" aria-label="Отображение сценария" value={project.screenplayView??'continuous'} title="Постраничный вид предварительный; длинные абзацы не разрываются" onChange={event=>onChange({...project,screenplayView:event.target.value as 'continuous'|'pages'})}><option value="continuous">Сплошное полотно</option><option value="pages">Постранично</option></select>
-        <button className="editor-search-launch" title="Найти · Ctrl+F; заменить · Ctrl+H" aria-expanded={searchOpen} onClick={()=>searchOpen?setSearchOpen(false):openSearch(true)}>⌕ Найти и заменить</button>
+        <button className="outline-button editor-search-launch" title="Найти · Ctrl+F; заменить · Ctrl+H" aria-expanded={searchOpen} onClick={()=>searchOpen?setSearchOpen(false):openSearch(true)}>⌕ Найти и заменить</button>
         <button className="icon-button" title="Заметки и справочники" onClick={()=>setInspectorOpen(v=>!v)}>☷</button>
       </div>
       {searchOpen&&<div className="editor-search" role="search" aria-label="Поиск и замена в сценарии">
