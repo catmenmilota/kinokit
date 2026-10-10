@@ -1,11 +1,11 @@
-/* Shared screen controls for editor search, project history and preferences. */
+/* Shared screen controls for editor search, project history, preferences and writer tools. */
 @media screen {
   .app {--control-radius:12px;--control-shadow:0 0 0 transparent}
   :root[data-preset=notebook] .app {--control-radius:14px 10px 16px 9px;--control-shadow:2px 2px 0 var(--notebook-shadow)}
   .app .main>.presence-bar {padding:8px var(--panel-gutter,24px) 12px;gap:10px;min-height:44px;flex-shrink:0;align-items:center}
   .app .presence-label,.app .presence-bar>small {font-size:12px;line-height:1.5;color:var(--text-muted)}
   .app .script-main .toolbar {margin-inline:var(--panel-gutter,24px)}
-  .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button) {
+  .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button,.writer-tools button,.screenplay-export-settings button) {
     display:inline-flex;align-items:center;justify-content:center;gap:8px;
     min-height:40px;padding:9px 14px;margin-block:0;
     border:1px solid var(--border-color);border-radius:var(--control-radius);
@@ -16,13 +16,13 @@
   .app .editor-search-launch[aria-expanded=true],.app .preferences-panel .dev-tabbar button.selected {
     background:var(--accent-soft);border-color:var(--accent);color:var(--accent);
   }
-  .app :is(.versions-panel,.preferences-panel) button.gold-button {
+  .app :is(.versions-panel,.preferences-panel,.writer-tools,.screenplay-export-settings) button.gold-button {
     background:var(--accent-fill);border-color:var(--accent);color:var(--accent-text);
   }
-  .app :is(.editor-search-launch,.versions-panel button,.preferences-panel button):hover:not(:disabled) {
+  .app :is(.editor-search-launch,.versions-panel button,.preferences-panel button,.writer-tools button,.screenplay-export-settings button):hover:not(:disabled) {
     border-color:var(--accent);filter:none;
   }
-  .app :is(.versions-panel,.preferences-panel) :is(input:not([type=checkbox]):not([type=radio]),select) {
+  .app :is(.versions-panel,.preferences-panel,.writer-tools,.screenplay-export-settings) :is(input:not([type=checkbox]):not([type=radio]),select) {
     min-height:44px;padding:10px 12px;border:1px solid var(--border-color);border-radius:var(--control-radius);
     background:var(--surface-input);color:var(--text-primary);font-family:inherit;font-size:13px;line-height:1.5;
     box-sizing:border-box;
@@ -35,10 +35,29 @@
   .app :is(.versions-detail,.versions-item,.versions-confirm,.versions-error) {border-radius:var(--control-radius);box-shadow:var(--control-shadow)}
   .app .versions-item.selected {box-shadow:inset 3px 0 var(--accent),var(--control-shadow)}
   .app .versions-checkpoint>button {min-height:44px}
+  .app .writer-tools>section:last-child {grid-column:1/-1}
+  .app .writer-tools .dev-checkbox {
+    display:flex;align-items:center;gap:10px;min-height:44px;margin:0;
+    color:var(--text-primary);font-size:13px;line-height:1.5;
+  }
+  .app .writer-tools .dev-checkbox input {width:16px;height:16px;margin:0;flex-shrink:0;accent-color:var(--accent-fill)}
+  .app :is(.writer-tools,.screenplay-export-settings) .preferences-fields>label:not(.dev-checkbox) {display:grid;gap:8px;align-content:start;min-width:0}
+  .app .mode-tools>.dev-section-header {margin-block:28px 20px;align-items:flex-start}
+  .app .mode-tools>.dev-section-header h2 {margin:0 0 8px;line-height:1.3}
+  .app .mode-tools>.dev-section-header span {color:var(--text-muted);font-size:13px;line-height:1.6}
+  .app .mode-tools :is(.shortcuts-list dd,.project-facts b,.block-reference b) {color:var(--text-primary)}
+  .app .mode-tools :is(.project-facts span,.block-reference span,.writer-issues small) {color:var(--text-muted)}
+  .app .mode-tools .shortcuts-list {margin-top:20px}
+  .app .mode-tools .shortcuts-list>div {align-items:center;border-color:var(--border-subtle);gap:16px}
+  .app .mode-tools .shortcuts-list kbd {
+    display:inline-block;padding:6px 9px;border:1px solid var(--border-color);border-radius:7px;
+    background:var(--surface-input);color:var(--text-primary);font-size:12px;line-height:1.5;
+  }
+  .app .mode-tools .project-facts>div,.app .mode-tools .block-reference>div {border-color:var(--border-subtle)}
   @media(max-width:760px) {
     .app .script-main .toolbar {margin-inline:6px}
     .app .main>.presence-bar {flex-wrap:nowrap;overflow-x:auto;padding-inline:var(--panel-gutter,16px)}
-    .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button) {min-height:44px}
-    .app :is(.versions-panel,.preferences-panel) :is(input:not([type=checkbox]):not([type=radio]),select) {font-size:16px}
+    .app :is(.editor-search-launch,.versions-panel button:not(.versions-item),.preferences-panel button,.writer-tools button,.screenplay-export-settings button) {min-height:44px}
+    .app :is(.versions-panel,.preferences-panel,.writer-tools,.screenplay-export-settings) :is(input:not([type=checkbox]):not([type=radio]),select) {font-size:16px}
   }
 }
