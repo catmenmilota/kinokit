@@ -74,6 +74,7 @@ export function projectForAccess(project, scopes) {
       equipment: source.equipment.map(row => rates(pick(row, ['id', 'name', 'quantity', 'rate']))),
       locations: (source.locations || []).map(row => rates(personnel ? structuredClone(row) : { ...pick(row, ['id', 'name', 'rate']), address: '' })),
       sceneResources: structuredClone(source.sceneResources || []),
+      resourceBookings: (source.resourceBookings || []).map(row => has('production') ? structuredClone(row) : { ...pick(row, ['id', 'resourceType', 'resourceId', 'quantity', 'startDate', 'endDate', 'status']), resourceName: '', supplier: '', contact: '', pickup: '', currentLocation: '', responsible: '', returnedDate: '', notes: '' }),
       budgetItems: has('budget') ? structuredClone(source.budgetItems || []) : [],
       actualExpenses: has('budget') ? structuredClone(source.actualExpenses || []) : [],
     };
@@ -96,11 +97,11 @@ export function projectForAccess(project, scopes) {
   return result;
 }
 
-const tabs = new Set(['home', 'projects', 'script', 'characters', 'versions', 'stats', 'statistics', 'schedule', 'calls', 'director', 'budget', 'notes', 'tasks', 'sharing', 'account', 'development', 'title', 'logline', 'synopsis', 'cards', 'locations', 'documents', 'settings', 'tools', 'production', 'shooting', 'footage', 'editing', 'progress']);
+const tabs = new Set(['resources', 'rentals', 'home', 'projects', 'script', 'characters', 'versions', 'stats', 'statistics', 'schedule', 'calls', 'director', 'budget', 'notes', 'tasks', 'sharing', 'account', 'development', 'title', 'logline', 'synopsis', 'cards', 'locations', 'documents', 'settings', 'tools', 'production', 'shooting', 'footage', 'editing', 'progress']);
 export function tabAllowed(tab, scopes) {
   if (!tabs.has(tab)) return false;
   if (!scopes) return true;
-  const scope = ({ footage: 'shooting', editing: 'shooting', progress: 'shooting', stats: 'statistics', calls: 'schedule', characters: 'development', title: 'development', logline: 'development', synopsis: 'development', cards: 'development', locations: 'development', documents: 'development' })[tab] || tab;
+  const scope = ({ footage: 'shooting', editing: 'shooting', progress: 'shooting', stats: 'statistics', calls: 'schedule', resources: 'production', rentals: 'production', characters: 'development', title: 'development', logline: 'development', synopsis: 'development', cards: 'development', locations: 'development', documents: 'development' })[tab] || tab;
   return scopes.includes(scope);
 }
 

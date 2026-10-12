@@ -197,7 +197,7 @@ export function validateProject(value: unknown): Project {
     || !Array.isArray(value.versions) || (value.strictFormatting !== undefined && typeof value.strictFormatting !== 'boolean')
     || (value.scriptAlignment !== undefined && value.scriptAlignment !== 'left' && value.scriptAlignment !== 'justify')
     || (value.screenplayView !== undefined && value.screenplayView !== 'continuous' && value.screenplayView !== 'pages'))
-    throw new Error('Файл не содержит корректный проект KinoKIT.');
+    throw new Error('Файл не содержит корректный проект КИНОКИТ.');
   const comments = validateComments(value.comments, value.blocks);
   if (!value.characters.every(c => object(c) && typeof c.id === 'string' && typeof c.name === 'string' && typeof c.description === 'string'
       && (c.sourceBlockId === undefined || typeof c.sourceBlockId === 'string')

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { LegalAcceptance, LegalConfirmation } from './legal';
 
 export interface AccountLimits {
   storageLimitBytes: number | null;
@@ -13,6 +14,7 @@ export interface Account {
   role: 'admin' | 'member';
   limits?: AccountLimits;
   disabled?: boolean;
+  legalAcceptance?: LegalAcceptance;
 }
 
 export interface RegistrationInvitation {
@@ -53,7 +55,7 @@ export async function revokeRegistrationInvitation(invitationId: string): Promis
   await invitationsRequest('DELETE', invitationId);
 }
 
-async function accountRequest(path: string, data?: Record<string, string>): Promise<Account | null> {
+async function accountRequest(path: string, data?: Record<string, unknown>): Promise<Account | null> {
   let response: Response;
   try {
     response = await fetch(`/api/auth/${path}`, {
@@ -75,8 +77,12 @@ async function accountRequest(path: string, data?: Record<string, string>): Prom
 
 export function fetchAccount(): Promise<Account | null> { return accountRequest('me'); }
 export function notifyAccountChange() { window.dispatchEvent(new Event('kinokit-account-change')); }
-export async function registerAccount(email: string, password: string, name: string, inviteToken: string): Promise<Account | null> {
-  const result = await accountRequest('register', { email: email.trim(), password, name: name.trim(), inviteToken: inviteToken.trim() });
+export async function registerAccount(email: string, password: string, name: string, inviteToken: string, confirmation: LegalConfirmation): Promise<Account | null> {
+  const result = await accountRequest('register', { email: email.trim(), password, name: name.trim(), inviteToken: inviteToken.trim(), ...confirmation });
+  notifyAccountChange(); return result;
+}
+export async function acceptAccountDocuments(confirmation: LegalConfirmation): Promise<Account | null> {
+  const result = await accountRequest('acceptance', { ...confirmation });
   notifyAccountChange(); return result;
 }
 export async function loginAccount(email: string, password: string): Promise<Account | null> {

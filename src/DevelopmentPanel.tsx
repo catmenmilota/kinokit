@@ -6,6 +6,7 @@ import PreferencesPanel from './PreferencesPanel';
 import WriterToolsPanel from './WriterToolsPanel';
 import ScreenplayExportPanel from './ScreenplayExportPanel';
 import { RichTextField } from './richText';
+import NotebookExportButtons from './NotebookExportButtons';
 
 export type DevelopmentMode = 'development'|'cards'|'locations'|'documents'|'settings'|'tools';
 export interface DevelopmentPanelProps { project: Project; onChange: (next: Project) => void; mode: DevelopmentMode }
@@ -56,6 +57,7 @@ export default function DevelopmentPanel({project,onChange,mode}:DevelopmentPane
     setNotice(errors.length?errors.join(' '):`Добавлено материалов: ${loaded.length}. Они сохраняются вместе с проектом.`);setBusy(false);
   };
   return <div className={`development-panel mode-${mode}`}>
+    {mode!=='settings'&&mode!=='tools'&&<NotebookExportButtons project={project} section={mode} onError={setNotice}/>}
     {notice&&<div className="dev-notice" role="status"><span>{notice}</span><button onClick={()=>setNotice('')} aria-label="Закрыть уведомление">×</button></div>}
     {mode==='development'&&<><div className="dev-tabbar">{([['title','Титульная страница'],['logline','Логлайн'],['synopsis','Синопсис']] as const).map(([key,label])=><button key={key} className={section===key?'selected':''} onClick={()=>setSection(key)}>{label}</button>)}</div>
       {section==='title'&&<div className="titlepage-layout"><section className="dev-sheet"><div className="dev-section-header"><h2>Титульная страница</h2><span>Паспорт вашей истории</span></div><div className="dev-form-grid">{([['title','Название'],['genre','Жанр'],['author','Автор'],['year','Год']] as const).map(([key,label])=><label key={key}>{label}<input value={development.titlePage[key]} placeholder={key==='title'?project.title:label} onChange={event=>update(data=>({...data,titlePage:{...data.titlePage,[key]:event.target.value}}))}/></label>)}<label className="full-width">Дополнительная информация<RichTextField formatKey="development:title:additional" rows={3} value={development.titlePage.additional} placeholder="По мотивам…, номер редакции, соавторы…" onChange={event=>update(data=>({...data,titlePage:{...data.titlePage,additional:event.target.value}}))}/></label><label className="full-width">Контакты<RichTextField formatKey="development:title:contacts" rows={3} value={development.titlePage.contacts} placeholder="Электронная почта, телефон, адрес для связи" onChange={event=>update(data=>({...data,titlePage:{...data.titlePage,contacts:event.target.value}}))}/></label></div><p className="dev-caption">Эти сведения сохраняются в .kinokit и используются при экспорте DOCX.</p></section><article className="titlepage-preview"><div className="titlepage-center"><h3>{development.titlePage.title||project.title}</h3><p>{development.titlePage.genre||'Сценарий'}</p><p>{development.titlePage.author||'Имя автора'}</p><p className="titlepage-additional">{development.titlePage.additional}</p></div><footer><div>{development.titlePage.contacts}</div><span>{development.titlePage.year}</span></footer></article></div>}

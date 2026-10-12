@@ -34,6 +34,19 @@ function validateBlocks(blocks) {
 }
 
 function validateProject(project) {
+  const bookings = project?.production?.resourceBookings;
+  if (bookings !== undefined) {
+    const ids = new Set();
+    const fields = ['id', 'resourceId', 'resourceName', 'supplier', 'contact', 'pickup', 'currentLocation', 'responsible', 'startDate', 'endDate', 'returnedDate', 'notes'];
+    if (!Array.isArray(bookings) || bookings.length > 10000 || !bookings.every(row => {
+      if (!object(row) || !fields.every(key => typeof row[key] === 'string' && row[key].length <= 16000)
+        || !row.id || !row.resourceId || ids.has(row.id) || !Number.isFinite(row.quantity) || row.quantity < 0
+        || !['equipment', 'location'].includes(row.resourceType) || !['planned', 'received', 'returned', 'cancelled'].includes(row.status)
+        || !['startDate', 'endDate', 'returnedDate'].every(key => !row[key] || (/^\d{4}-\d{2}-\d{2}$/.test(row[key])
+          && Number.isFinite(Date.parse(`${row[key]}T00:00:00Z`)) && new Date(`${row[key]}T00:00:00Z`).toISOString().slice(0, 10) === row[key]))) return false;
+      ids.add(row.id); return true;
+    })) throw problem(400, 'Некорректный журнал техники и аренды.');
+  }
   if (!object(project) || typeof project.id !== 'string' || !project.id || project.id.length > 256
     || typeof project.title !== 'string' || typeof project.updatedAt !== 'string'
     || !Number.isFinite(Date.parse(project.updatedAt)) || !validateBlocks(project.blocks)
@@ -44,7 +57,7 @@ function validateProject(project) {
       && typeof comment.blockId === 'string' && typeof comment.text === 'string')
     || !project.versions.every(version => object(version) && typeof version.id === 'string'
       && typeof version.name === 'string' && typeof version.createdAt === 'string' && validateBlocks(version.blocks))) {
-    throw problem(400, 'Некорректный проект KinoKIT.');
+    throw problem(400, 'Некорректный проект КИНОКИТ.');
   }
   // Keep every project field, including optional production and planning data.
   return project;
@@ -206,7 +219,7 @@ const server = createServer(async (req, res) => {
       }
       throw problem(405, 'Метод не поддерживается.');
     }
-    const authRoute = /^\/api\/auth\/(register|login|me|logout|invitations(?:\/[a-f0-9]{32})?)$/.exec(path);
+    const authRoute = /^\/api\/auth\/(register|login|me|logout|acceptance|invitations(?:\/[a-f0-9]{32})?)$/.exec(path);
     if (authRoute) {
       const input = req.method === 'POST' && authRoute[1] !== 'logout' ? await body(req) : undefined;
       const result = await auth.handle(authRoute[1], req, res, input);
@@ -344,4 +357,4 @@ const server = createServer(async (req, res) => {
 });
 server.requestTimeout = 60000;
 server.headersTimeout = 15000;
-server.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`KinoKIT: сервис совместной работы запущен на порту ${port}.`));
+server.listen(port, process.env.HOST || '0.0.0.0', () => console.log(`КИНОКИТ: сервис совместной работы запущен на порту ${port}.`));

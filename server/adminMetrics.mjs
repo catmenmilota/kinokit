@@ -1,6 +1,5 @@
 import { readFile, readdir, stat, statfs } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { freemem, totalmem } from 'node:os';
 
 const problem = (status, message) => Object.assign(new Error(message), { status });
@@ -55,8 +54,10 @@ export async function createMetrics(directory, saveJson) {
   try { data = JSON.parse(await readFile(file, 'utf8')); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   data ||= { version: 1, requests: 0, errors: 0, pageViews: 0, days: [] };
-  data.days = data.days.slice(-90).map(entry => ({ ...entry, visitorHashes: entry.visitorHashes || [], sessionHashes: entry.sessionHashes || [] }));
-  const visitors = new Map();
+  const cutoff = () => new Date(Date.now() - 89 * 86400000).toISOString().slice(0, 10);
+  // Drop old pseudonymous identifiers; preserve aggregate counters only.
+  data.days = data.days.filter(entry => entry.date >= cutoff()).slice(-90).map(({ visitorHashes, sessionHashes, ...entry }) => entry);
+  await saveJson(file, data);
   let scheduled;
   let writing = Promise.resolve();
   function persistSoon() {
@@ -69,13 +70,13 @@ export async function createMetrics(directory, saveJson) {
     scheduled.unref();
   }
   function day() {
+    data.days = data.days.filter(entry => entry.date >= cutoff());
     const date = new Date().toISOString().slice(0, 10);
     let entry = data.days.find(item => item.date === date);
     if (!entry) {
-      entry = { date, requests: 0, errors: 0, pageViews: 0, visitorHashes: [], sessionHashes: [] };
+      entry = { date, requests: 0, errors: 0, pageViews: 0 };
       data.days.push(entry);
       data.days = data.days.slice(-90);
-      visitors.clear();
     }
     return entry;
   }
@@ -83,11 +84,6 @@ export async function createMetrics(directory, saveJson) {
     const entry = day();
     data.requests += 1;
     entry.requests += 1;
-    const session = /(?:^|;\s*)kinokit_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-    if (session) {
-      const pseudonym = createHash('sha256').update(`${entry.date}:${session}`).digest('hex');
-      if (!entry.sessionHashes.includes(pseudonym) && entry.sessionHashes.length < 50000) entry.sessionHashes.push(pseudonym);
-    }
     res.once('finish', () => {
       if (res.statusCode >= 400) { data.errors += 1; entry.errors += 1; }
       persistSoon();
@@ -95,17 +91,9 @@ export async function createMetrics(directory, saveJson) {
     persistSoon();
   }
   function visit(input) {
-    if (!/^[a-f0-9]{32}$/.test(input?.visitorId || '') || !['home', 'app', 'share', 'landing'].includes(input?.path)) throw problem(400, 'Некорректные данные посещения.');
+    if (!['home', 'app', 'share', 'landing'].includes(input?.path)) throw problem(400, 'Некорректные данные посещения.');
     const entry = day();
-    const visitor = createHash('sha256').update(`${entry.date}:${input.visitorId}`).digest('hex');
-    const previous = visitors.get(visitor);
-    if (previous && Date.now() - previous < 10000) return;
-    if (visitors.size >= 50000 && !visitors.has(visitor)) return;
-    visitors.set(visitor, Date.now());
-    data.pageViews += 1;
-    entry.pageViews += 1;
-    if (!entry.visitorHashes.includes(visitor) && entry.visitorHashes.length < 50000) entry.visitorHashes.push(visitor);
-    persistSoon();
+    data.pageViews += 1; entry.pageViews += 1; persistSoon();
   }
   async function stats(auth, inventory) {
     const accounts = await auth.accounts();
@@ -121,10 +109,10 @@ export async function createMetrics(directory, saveJson) {
       accounts: { total: accounts.length, admins: accounts.filter(item => item.role === 'admin').length, disabled: accounts.filter(item => item.disabled).length },
       projects: { total: inventory.rooms.length },
       traffic: { requests: data.requests, errors: data.errors, pageViews: data.pageViews,
-        uniqueVisitors: day().visitorHashes.length,
-        uniqueSessions: day().sessionHashes.length,
+        uniqueVisitors: 0,
+        uniqueSessions: 0,
         days: data.days.map(({ visitorHashes, sessionHashes, ...entry }) => ({ ...entry,
-          uniqueVisitors: visitorHashes.length, uniqueSessions: sessionHashes.length })) } };
+          uniqueVisitors: 0, uniqueSessions: 0 })) } };
   }
   return { recordRequest, visit, stats };
 }

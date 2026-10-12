@@ -30,5 +30,5 @@ export default function SharedEntry({access}:{access:Access}) {
   useEffect(()=>{void load();},[access]);
   if(snapshot?.permission==='view') return <Reader initial={snapshot} access={access}/>;
   if(snapshot) return <App initialShared={{access,snapshot}}/>;
-  return <main className="sharing-entry"><h1>Общий проект KinoKIT</h1><p role="status">{error||'Подключение…'}</p><AccountPanel onChange={()=>void load()}/><button onClick={()=>void load()}>Повторить подключение</button><a href={location.pathname}>Мои проекты</a></main>;
+  return <main className="sharing-entry"><h1>Общий проект КИНОКИТ</h1><p role="status">{error||'Подключение…'}</p><AccountPanel onChange={()=>void load()}/><button onClick={()=>void load()}>Повторить подключение</button><a href={location.pathname}>Мои проекты</a></main>;
 }

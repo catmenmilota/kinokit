@@ -3,12 +3,13 @@ import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { secureRequest } from './requestOrigin.mjs';
+import { recordLegalAcceptance } from './legal.mjs';
 
 const scrypt = promisify(scryptCallback);
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 const invitationLifetime = 7 * 24 * 60 * 60 * 1000;
 const digest = value => createHash('sha256').update(value).digest('hex');
-const publicAccount = ({ id, email, name, role, limits }) => ({ id, email, name, role, limits });
+const publicAccount = ({ id, email, name, role, limits, legalAcceptance }) => ({ id, email, name, role, limits, legalAcceptance });
 const publicInvitation = ({ invitationId, createdAt, expiresAt, usedAt }) => ({ invitationId, createdAt, expiresAt, usedAt: usedAt || null });
 const problem = (status, message) => Object.assign(new Error(message), { status });
 export const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
@@ -200,6 +201,24 @@ export async function createAuth(directory, saveJson) {
         throw problem(405, 'Метод не поддерживается.');
       }
       if (path === 'me' && req.method === 'GET') { const account = await session(req); return { status: 200, body: { user: account ? publicAccount(account) : null } }; }
+      if (path === 'acceptance' && req.method === 'POST') {
+        const account = await session(req);
+        if (!account) throw problem(401, 'Войдите, чтобы подтвердить документы сервиса.');
+        const legalAcceptance = recordLegalAcceptance(input);
+        return serial(async () => {
+          const current = data.accounts.find(item => item.id === account.id && !item.disabled);
+          if (!current) throw problem(401, 'Учётная запись отключена.');
+          // Repeated requests for the same edition preserve the original confirmation time.
+          if (current.legalAcceptance?.termsVersion === legalAcceptance.termsVersion
+            && current.legalAcceptance?.privacyVersion === legalAcceptance.privacyVersion) {
+            return { status: 200, body: { user: publicAccount(current) } };
+          }
+          const updated = { ...current, legalAcceptance,
+            legalAcceptanceHistory: [...(current.legalAcceptanceHistory || (current.legalAcceptance ? [current.legalAcceptance] : [])), legalAcceptance] };
+          await persist({ ...data, accounts: data.accounts.map(item => item.id === current.id ? updated : item) });
+          return { status: 200, body: { user: publicAccount(updated) } };
+        });
+      }
       if (path === 'logout' && req.method === 'POST') {
         const value = cookieToken(req);
         if (value) await serial(() => persist({ ...data, sessions: data.sessions.filter(item => item.hash !== digest(value)) }));
@@ -215,6 +234,7 @@ export async function createAuth(directory, saveJson) {
         throw problem(400, 'Введите email и пароль длиной от 8 до 1024 символов.');
       }
       if (path === 'register') {
+        const legalAcceptance = recordLegalAcceptance(input);
         const name = typeof input.name === 'string' ? input.name.trim() : '';
         if (!name || name.length > 120) throw problem(400, 'Введите имя длиной до 120 символов.');
         await pending.catch(() => {});
@@ -222,6 +242,7 @@ export async function createAuth(directory, saveJson) {
         const salt = randomBytes(16).toString('hex');
         const passwordHash = (await scrypt(password, salt, 64)).toString('hex');
         const account = { id: randomBytes(16).toString('hex'), email, name, salt, passwordHash, role: 'member', disabled: false,
+          legalAcceptance, legalAcceptanceHistory: [legalAcceptance],
           createdAt: new Date().toISOString(), lastLoginAt: new Date().toISOString(), invitationsIssued: 0,
           limits: { storageLimitBytes: null, projectLimit: null, invitationLimit: 0 } };
         const sessionToken = randomBytes(32).toString('base64url');

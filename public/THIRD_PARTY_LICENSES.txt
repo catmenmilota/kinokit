@@ -1,4 +1,4 @@
-KinoKIT dependency license notices
+КИНОКИТ dependency license notices
 Snapshot from package-lock.json and locally installed package license files, 2026-10-10.
 These licenses apply to the named dependencies, not to KinoKIT itself.
 Platform packages not installed locally require checking on the target platform.

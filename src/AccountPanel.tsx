@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties, type FormEvent } from 'react';
-import { createRegistrationInvitation, listRegistrationInvitations, loginAccount, logoutAccount, registerAccount, revokeRegistrationInvitation, useAccount, type RegistrationInvitation } from './account';
+import { acceptAccountDocuments, createRegistrationInvitation, listRegistrationInvitations, loginAccount, logoutAccount, registerAccount, revokeRegistrationInvitation, useAccount, type RegistrationInvitation } from './account';
 import AdminPanel from './AdminPanel';
+import { isCurrentLegalAcceptance, LEGAL_VERSIONS } from './legal';
 
 const fieldStyle: CSSProperties = {
   width: '100%', padding: '12px 14px', borderRadius: 12, fontSize: 16, minHeight: 44, boxSizing: 'border-box',
@@ -23,6 +24,8 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAcknowledged, setPrivacyAcknowledged] = useState(false);
   const [invitations, setInvitations] = useState<RegistrationInvitation[]>([]);
   const [invitationLinks, setInvitationLinks] = useState<Record<string, string>>({});
   const [invitationsLoading, setInvitationsLoading] = useState(false);
@@ -30,6 +33,36 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
   const [invitationError, setInvitationError] = useState('');
   const id = useId();
   const canInvite = Boolean(user && ((!user.limits && user.role === 'admin') || user.limits?.invitationLimit === null || (user.limits?.invitationLimit ?? 0) > 0));
+  const confirmation = { termsAccepted, privacyAcknowledged, termsVersion: LEGAL_VERSIONS.terms, privacyVersion: LEGAL_VERSIONS.privacy };
+  useEffect(() => { setTermsAccepted(false); setPrivacyAcknowledged(false); }, [user?.id, mode]);
+
+  function documentCheckboxes() {
+    return <fieldset style={{ border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 14, display: 'grid', gap: 12, minWidth: 0 }}>
+      <legend style={{ padding: '0 6px' }}>Документы сервиса · редакция {LEGAL_VERSIONS.terms}</legend>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', lineHeight: 1.6 }}>
+        <input type="checkbox" checked={termsAccepted} onChange={event => setTermsAccepted(event.target.checked)} required disabled={busy} style={{ marginTop: 6, flexShrink: 0, accentColor: 'var(--accent-fill)' }}/>
+        <span>Принимаю <a href="/legal/terms.html" target="_blank" rel="noopener noreferrer">условия использования</a>.</span>
+      </label>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', lineHeight: 1.6 }}>
+        <input type="checkbox" checked={privacyAcknowledged} onChange={event => setPrivacyAcknowledged(event.target.checked)} required disabled={busy} style={{ marginTop: 6, flexShrink: 0, accentColor: 'var(--accent-fill)' }}/>
+        <span>Ознакомился с <a href="/legal/privacy.html" target="_blank" rel="noopener noreferrer">политикой конфиденциальности</a>.</span>
+      </label>
+      <small style={{ color: 'var(--text-muted)', lineHeight: 1.6 }}>Ознакомление с политикой фиксируется отдельно от принятия условий. Это не согласие на рекламные рассылки или необязательную аналитику.</small>
+    </fieldset>;
+  }
+
+  async function confirmDocuments(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    if (!termsAccepted || !privacyAcknowledged) { setError('Подтвердите оба пункта после ознакомления с документами.'); return; }
+    setBusy(true); setError('');
+    try {
+      const account = await acceptAccountDocuments(confirmation);
+      if (!account) throw new Error('Сервер не подтвердил сохранение. Повторите попытку.');
+      refresh(); onChange?.();
+    } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)); }
+    finally { setBusy(false); }
+  }
 
   useEffect(() => {
     let active = true;
@@ -86,10 +119,11 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
     event.preventDefault();
     if (busy) return;
     if (mode === 'register' && !inviteToken.trim()) { setError('Введите ключ приглашения для создания аккаунта.'); return; }
+    if (mode === 'register' && (!termsAccepted || !privacyAcknowledged)) { setError('Примите условия использования и подтвердите ознакомление с политикой конфиденциальности.'); return; }
     setBusy(true); setError('');
     try {
       const account = mode === 'register'
-        ? await registerAccount(email, password, name, inviteToken)
+        ? await registerAccount(email, password, name, inviteToken, confirmation)
         : await loginAccount(email, password);
       if (!account) throw new Error('Сервер не подтвердил вход. Повторите попытку.');
       refresh(); setPassword(''); setInviteToken(''); onChange?.();
@@ -113,6 +147,12 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
         <p style={{ color: 'var(--text-muted)', overflowWrap: 'anywhere', marginBottom: 0 }}>{user.email}</p>
         <p style={{ color: 'var(--text-muted)', marginBottom: 0 }}>{user.role === 'admin' ? 'Администратор' : 'Пользователь'}</p>
       </div>
+      {!isCurrentLegalAcceptance(user.legalAcceptance) ? <form onSubmit={confirmDocuments} style={{ display: 'grid', gap: 14 }}>
+        <h3 style={{ margin: 0 }}>Обновлены документы сервиса</h3>
+        <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>Ознакомьтесь с текущей редакцией и подтвердите её здесь. Проекты и введённый текст сохраняются; подтверждение не переключает проект.</p>
+        {documentCheckboxes()}
+        <button type="submit" className="gold-button" disabled={busy}>{busy ? 'Сохраняем…' : 'Подтвердить документы'}</button>
+      </form> : <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>Условия редакции {user.legalAcceptance?.termsVersion} приняты {new Date(user.legalAcceptance!.termsAcceptedAt).toLocaleDateString('ru-RU')}; ознакомление с политикой редакции {user.legalAcceptance?.privacyVersion} подтверждено.</p>}
       {(canInvite || invitations.length > 0 || invitationsLoading) && <section aria-label="Приглашения на регистрацию" style={{ display: 'grid', gap: 14 }}>
         <h3 style={{ margin: '12px 0 0' }}>Приглашения на регистрацию</h3>
         {user.limits && <p style={{ color: 'var(--text-muted)', lineHeight: 1.6, margin: 0 }}>Лимит выданных приглашений за всё время: {user.limits.invitationLimit === null ? 'без ограничений' : user.limits.invitationLimit}. Использованные и отозванные приглашения учитываются в лимите.</p>}
@@ -147,10 +187,12 @@ export default function AccountPanel({ onChange }: { onChange?: () => void }) {
         {mode === 'register' && <label htmlFor={`${id}-name`} style={{ display: 'grid', gap: 8 }}>Имя<input id={`${id}-name`} style={fieldStyle} value={name} onChange={event => setName(event.target.value)} autoComplete="name" required maxLength={120} disabled={busy}/></label>}
         <label htmlFor={`${id}-email`} style={{ display: 'grid', gap: 8 }}>Email (логин)<input id={`${id}-email`} style={fieldStyle} type="email" value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" required maxLength={254} disabled={busy}/></label>
         <label htmlFor={`${id}-password`} style={{ display: 'grid', gap: 8 }}>Пароль<input id={`${id}-password`} style={fieldStyle} type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required minLength={mode === 'register' ? 8 : undefined} maxLength={1024} disabled={busy}/>{mode === 'register' && <small style={{ color: 'var(--text-muted)' }}>Не менее 8 символов.</small>}</label>
+        {mode === 'register' && documentCheckboxes()}
         <button type="submit" className="gold-button" disabled={busy}>{busy ? 'Подождите…' : mode === 'register' ? 'Создать аккаунт' : 'Войти'}</button>
         </>}
       </form>
     </>}
+    <p style={{fontSize:12,lineHeight:1.7,color:'var(--text-muted)'}}>Документы сервиса: <a href="/legal/terms.html" target="_blank" rel="noopener noreferrer">условия использования</a> · <a href="/legal/privacy.html" target="_blank" rel="noopener noreferrer">политика конфиденциальности</a>.</p>
     {error && <p role="alert" style={{ color: 'var(--danger)', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{error}</p>}
     {accountError && <p role="alert" style={{ color: 'var(--danger)', lineHeight: 1.6, overflowWrap: 'anywhere' }}>{accountError}</p>}
   </section>;

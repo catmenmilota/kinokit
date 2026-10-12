@@ -38,7 +38,7 @@ export function exportMontageCsv(project: Project, takes: ShootingTake[]) {
   download(project,new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}),'csv');
 }
 export async function exportMontageDocx(project: Project, takes: ShootingTake[]) {
-  const document = new Document({ creator:'KinoKIT', title:`${project.title} — монтажный лист`, sections:[{
+  const document = new Document({ creator:'КИНОКИТ', title:`${project.title} — монтажный лист`, sections:[{
     properties:{page:{size:{orientation:PageOrientation.LANDSCAPE,width:16838,height:11906},margin:{top:680,bottom:680,left:680,right:680}}},
     footers:{default:reportDocxFooter(project.title)}, children:[...reportDocxTitle('Монтажный лист',project.title),...sections(project,takes).flatMap(reportDocxSection)],
   }] });

@@ -7,7 +7,7 @@ import { fieldTextRuns } from './richTextModel';
 type Section = { title: string; rows: string[][] };
 const money = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 });
 const category = budgetCategoryLabel;
-const filename = (title: string) => `${title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'KinoKIT'} — смета и расходы`;
+const filename = (title: string) => `${title.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim() || 'КИНОКИТ'} — смета и расходы`;
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob); const link = document.createElement('a');
   link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -38,7 +38,7 @@ export function exportBudgetCsv(project: Project): void {
   download(new Blob(['\ufeff', rows.map(row => row.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), `${filename(project.title)}.csv`);
 }
 export async function exportBudgetDocx(project: Project): Promise<void> {
-  const document = new Document({ title: 'Смета и фактические расходы', creator: 'KinoKIT', styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
+  const document = new Document({ title: 'Смета и фактические расходы', creator: 'КИНОКИТ', styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
     footers: { default: reportDocxFooter(project.title) }, children: [
     ...reportDocxTitle('Смета и фактические расходы', project.title),

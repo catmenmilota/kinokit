@@ -17,7 +17,7 @@ export const reportEscape = (text: string) => text.replace(/[&<>"']/g, ch => ({ 
 
 /** Shared production-report layout; screenplay typography is intentionally independent. */
 export function reportDocxTitle(title: string, subtitle: string): Paragraph[] {
-  return [new Paragraph({ children: [new TextRun({ text: 'KinoKIT · ПРОИЗВОДСТВО', size: 18, bold: true, color: accent })], spacing: { after: 100 } }),
+  return [new Paragraph({ children: [new TextRun({ text: 'КИНОКИТ · ПРОИЗВОДСТВО', size: 18, bold: true, color: accent })], spacing: { after: 100 } }),
     new Paragraph({ children: [new TextRun({ text: title, size: 38, bold: true, color: ink })], keepNext: true, spacing: { after: 90 } }),
     new Paragraph({ children: [new TextRun({ text: subtitle, size: 24, color: ink })], spacing: { after: 220 } })];
 }
@@ -56,9 +56,9 @@ export function reportHtml(title: string, subtitle: string, sections: ReportSect
     .summary table,.break table{border:1px solid #aac9ce;background:#eef5f6}.summary td:first-child,.break td:first-child{width:35%;color:#176473}.summary td:nth-child(2),.break td:nth-child(2){font-size:13pt;font-weight:700}.calls th:first-child,.calls td:first-child{width:15%;font-weight:700}.calls td:first-child{font-size:12pt}.warning{border-left:3px solid #94631d;padding-left:12px}.warning h2{color:#775014}
     footer{font-size:8pt;color:#586a70;border-top:1px solid #d9e4e7;padding-top:10px;margin-top:24px}
     @page{size:A4${landscape ? ' landscape' : ''};margin:14mm}@media print{body{max-width:none;margin:0;padding:0;font-size:9pt}.toolbar{display:none}header{margin-bottom:16px}h1{font-size:22pt}h2{margin-top:16px}td,th{padding:6px 7px}th{background:#eef5f6;color:#183a42;border-top:1px solid #183a42;border-bottom:1px solid #183a42}td:only-child{break-inside:auto}footer{margin-top:16px}}
-    </style></head><body><div class="toolbar"><button onclick="window.print()">Печать / сохранить PDF</button><span>Проверьте поля и ориентацию в окне печати.</span></div><header><p class="brand">KinoKIT · ПРОИЗВОДСТВО</p><h1>${esc(title)}</h1><p class="project">${esc(subtitle)}</p></header>
+    </style></head><body><div class="toolbar"><button onclick="window.print()">Печать / сохранить PDF</button><span>Проверьте поля и ориентацию в окне печати.</span></div><header><p class="brand">КИНОКИТ · ПРОИЗВОДСТВО</p><h1>${esc(title)}</h1><p class="project">${esc(subtitle)}</p></header>
     ${sections.map(section => {
       const renderRow = (row: string[], header: boolean, rowIndex:number) => `<tr>${row.map((value,column) => `<${header ? 'th scope="col"' : 'td'}>${section.formats?.[rowIndex]?.[column] ? textRunsHtml(section.formats[rowIndex][column]) : esc(value || '—')}</${header ? 'th' : 'td'}>`).join('')}</tr>`;
       return `<section class="${section.kind ?? ''}"><h2>${esc(section.heading)}</h2><table>${section.header ? `<thead>${renderRow(section.rows[0], true,0)}</thead>` : ''}<tbody>${section.rows.slice(section.header ? 1 : 0).map((row,index) => renderRow(row, false,index+(section.header?1:0))).join('')}</tbody></table></section>`;
-    }).join('')}<footer>KinoKIT · ${esc(subtitle)} · ${esc(title)}</footer></body></html>`;
+    }).join('')}<footer>КИНОКИТ · ${esc(subtitle)} · ${esc(title)}</footer></body></html>`;
 }

@@ -1,4 +1,5 @@
 import type { Project } from './domain';
+import { bookingsForDay, mergeBookingQuantities, validateResourceBookings, type ResourceBooking } from './resourceTracking';
 import { groupDirectorShots, type StoryboardImage } from './director';
 import { budgetCategoryLabel, getBudgetSummary, validateActualExpenses, validateBudgetItems, type ActualExpense, type BudgetItem } from './budget';
 import { Document, Packer } from 'docx';
@@ -36,6 +37,7 @@ export interface CastMember {
 export interface CrewMember { id: string; role: string; name: string; contact: string; call: string; rate: number }
 export interface EquipmentItem { id: string; name: string; quantity: number; rate: number }
 export interface ProductionData {
+  resourceBookings?: ResourceBooking[];
   days: ShootDay[]; roster: CastMember[]; crew: CrewMember[]; equipment: EquipmentItem[]; locations?: RentalLocation[];
   budgetItems?: BudgetItem[]; actualExpenses?: ActualExpense[];
   sceneResources?: SceneResources[];
@@ -90,23 +92,25 @@ function locationRefsForDay(day: ShootDay, data: ProductionData, scenes?: Produc
   return [...quantities].map(([locationId, quantity]) => ({ locationId, quantity }));
 }
 export function equipmentForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): EquipmentItem[] {
-  const selection = equipmentRefsForDay(day, data, scenes);
+  const selection = mergeBookingQuantities(equipmentRefsForDay(day, data, scenes).map(row => ({ id: row.equipmentId, quantity: row.quantity })), bookingsForDay(day, data, 'equipment'));
   return selection.flatMap(ref => {
-    const item = data.equipment.find(item => item.id === ref.equipmentId);
+    const item = data.equipment.find(item => item.id === ref.id);
     return item ? [{ ...item, quantity: ref.quantity }] : [];
   });
 }
 export function missingDayEquipment(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayEquipment[] {
-  return equipmentRefsForDay(day, data, scenes).filter(ref => !data.equipment.some(item => item.id === ref.equipmentId));
+  return mergeBookingQuantities(equipmentRefsForDay(day, data, scenes).map(row => ({ id: row.equipmentId, quantity: row.quantity })), bookingsForDay(day, data, 'equipment'))
+    .filter(ref => !data.equipment.some(item => item.id === ref.id)).map(ref => ({ equipmentId: ref.id, quantity: ref.quantity }));
 }
 export function locationsForDay(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): (RentalLocation & { quantity: number })[] {
-  return locationRefsForDay(day, data, scenes).flatMap(ref => {
-    const location = (data.locations ?? []).find(location => location.id === ref.locationId);
+  return mergeBookingQuantities(locationRefsForDay(day, data, scenes).map(row => ({ id: row.locationId, quantity: row.quantity })), bookingsForDay(day, data, 'location')).flatMap(ref => {
+    const location = (data.locations ?? []).find(location => location.id === ref.id);
     return location ? [{ ...location, quantity: ref.quantity }] : [];
   });
 }
 export function missingDayLocations(day: ShootDay, data: ProductionData, scenes?: ProductionScene[]): DayLocationRental[] {
-  return locationRefsForDay(day, data, scenes).filter(ref => !(data.locations ?? []).some(location => location.id === ref.locationId));
+  return mergeBookingQuantities(locationRefsForDay(day, data, scenes).map(row => ({ id: row.locationId, quantity: row.quantity })), bookingsForDay(day, data, 'location'))
+    .filter(ref => !(data.locations ?? []).some(location => location.id === ref.id)).map(ref => ({ locationId: ref.id, quantity: ref.quantity }));
 }
 export function setSceneResources(data: ProductionData, sceneId: string, patch: Partial<Omit<SceneResources, 'sceneId'>>): ProductionData {
   const existing = data.sceneResources?.find(ref => ref.sceneId === sceneId);
@@ -380,6 +384,9 @@ export function getProductionStatistics(project: Project) {
     equipmentSelectedUnits: data.days.reduce((sum, day) => sum + equipmentForDay(day, data, scenes).reduce((n, item) => n + item.quantity, 0), 0),
     locationRentalUnits: data.days.reduce((sum, day) => sum + locationsForDay(day, data, scenes).reduce((n, location) => n + location.quantity, 0), 0),
     sceneResourceAssignments: data.sceneResources?.length ?? 0,
+    rentalBookings: data.resourceBookings?.length ?? 0,
+    resourcesReceived: (data.resourceBookings ?? []).filter(row => row.status === 'received').length,
+    resourcesReturned: (data.resourceBookings ?? []).filter(row => row.status === 'returned').length,
     orphanSceneResourceAssignments: (data.sceneResources ?? []).filter(ref => !current.has(ref.sceneId)).length,
     totalHours: Math.round(data.days.reduce((sum, day) => sum + shiftHours(day.start, day.end), 0) * 100) / 100,
     lunchHours: Math.round(data.days.reduce((sum, day) => sum + getLunchHours(day), 0) * 100) / 100,
@@ -416,6 +423,7 @@ export function validateProduction(value: unknown): ProductionData {
   const { days, roster, crew, equipment } = value as unknown as ProductionData;
   const locations = (value.locations === undefined ? [] : value.locations) as unknown;
   const sceneResources = value.sceneResources === undefined ? [] : value.sceneResources;
+  const resourceBookings = validateResourceBookings(value.resourceBookings);
   if (!validSceneResources(sceneResources)) throw new Error('Повреждены назначения съёмочных ресурсов на сцены.');
   const budgetItems = validateBudgetItems(value.budgetItems === undefined ? [] : value.budgetItems);
   const actualExpenses = validateActualExpenses(value.actualExpenses === undefined ? [] : value.actualExpenses);
@@ -451,7 +459,7 @@ export function validateProduction(value: unknown): ProductionData {
     || ![roster, crew, equipment].every(rows => uniqueIds(rows as unknown as Record<string, unknown>[]))
     || new Set([...roster, ...crew].map(row => row.id)).size !== roster.length + crew.length)
     throw new Error('Повреждены дни, участники или оборудование съёмочного плана.');
-  return initializeProductionEquipment({ ...structuredClone(value) as unknown as ProductionData, budgetItems, actualExpenses,
+  return initializeProductionEquipment({ ...structuredClone(value) as unknown as ProductionData, budgetItems, actualExpenses, resourceBookings,
     sceneResources: structuredClone(sceneResources) });
 }
 
@@ -606,14 +614,14 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
 }
 export async function exportProductionDocx(project: Project, mode: 'schedule' | 'calls', dayId?: string) {
   const report = productionReport(project, mode, dayId);
-  const document = new Document({ title: report.title, creator: 'KinoKIT', styles: { default: { document: { run: { font: 'Arial', size: 20 } } } }, sections: [{
+  const document = new Document({ title: report.title, creator: 'КИНОКИТ', styles: { default: { document: { run: { font: 'Arial', size: 20 } } } }, sections: [{
     properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 850, right: 850, bottom: 850, left: 850 } } },
     footers: { default: reportDocxFooter(report.subtitle) },
     children: [...reportDocxTitle(report.title, report.subtitle), ...report.sections.flatMap(reportDocxSection)],
   }] });
   const url = URL.createObjectURL(await Packer.toBlob(document));
   const link = window.document.createElement('a');
-  link.href = url; link.download = `${project.title.replace(/[<>:"/\\|?*]/g, '_') || 'KinoKIT'} — ${report.title}.docx`; link.click();
+  link.href = url; link.download = `${project.title.replace(/[<>:"/\\|?*]/g, '_') || 'КИНОКИТ'} — ${report.title}.docx`; link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export function printProduction(project: Project, mode: 'schedule' | 'calls', dayId?: string): void {

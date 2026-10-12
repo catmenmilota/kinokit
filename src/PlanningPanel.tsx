@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { getScenes, type Project } from './domain';
 import { createNote, createTask, getPlanning, getPlanningStatistics, isValidPlanningDate, placeTask, planningLinkWarnings, reorderNote, reorderTask, updateNote, updateTask, type PlanningData, type ProjectNote, type ProjectTask } from './planning';
 import './planning.css';
+import NotebookExportButtons from './NotebookExportButtons';
 
 export interface PlanningPanelProps {
   project: Project;
@@ -71,6 +72,7 @@ export default function PlanningPanel({ project, onChange, mode, onScene, onDay 
     </article>;
   };
   return <div className={`planning-panel planning-mode-${mode}`}>
+    <NotebookExportButtons project={project} section={mode} onError={setNotice}/>
     <header className="planning-heading"><div><h2>{mode === 'notes' ? 'Заметки проекта' : 'Задачи проекта'}</h2><p>{mode === 'notes' ? 'Идеи, решения и вопросы, связанные со сценами и сменами.' : 'План работы, ответственные и сроки. Перетаскивайте карточки за значок ⠿.'}</p></div><button className="planning-add" onClick={() => mode === 'notes' ? addNote() : addTask()}>＋ {mode === 'notes' ? 'Заметка' : 'Задача'}</button></header>
     <div className="planning-stats">{[[statistics.notes, 'Заметок'], [statistics.total, 'Задач'], [statistics.open, 'Открыто'], [statistics.overdue, 'Просрочено'], [statistics.highPriority, 'Высокий приоритет']].map(([value, name]) => <section key={String(name)}><span>{name}</span><b>{value}</b></section>)}</div>
     {notice && <div className="planning-notice" role="status"><span>{notice}</span><button aria-label="Закрыть сообщение" onClick={() => setNotice('')}>×</button></div>}

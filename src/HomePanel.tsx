@@ -87,7 +87,7 @@ export default function HomePanel({ project, sharedAccess, onOpen, onCreate, onI
       <div><span className="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО</span><h2>Ваши истории и проекты</h2><p>Откройте работу на этом устройстве или продолжите общий проект с командой.</p></div>
       <div className="home-actions"><button className="gold-button" onClick={onCreate}>＋ Новый проект</button><button className="outline-button" onClick={onImport}>Импортировать</button><button className="outline-button" onClick={() => setWelcome(true)}>Как начать</button></div>
     </section>
-    {welcome && <section className="home-onboarding" aria-label="Знакомство с KinoKIT">
+    {welcome && <section className="home-onboarding" aria-label="Знакомство с КИНОКИТ">
       <div className="home-section-heading"><div><h3>От первой сцены до съёмки</h3><p>Короткий маршрут. К нему можно вернуться кнопкой «Как начать».</p></div><button className="outline-button" onClick={dismissWelcome}>Понятно, скрыть</button></div>
       <div className="home-guide-grid">
         {[
@@ -104,7 +104,7 @@ export default function HomePanel({ project, sharedAccess, onOpen, onCreate, onI
       <div><span className="home-badge">{sharedAccess ? 'Сейчас открыт · сервер' : 'Сейчас открыт · этот браузер'}</span><h3>{project.title || 'Без названия'}</h3><p>{stats.words.toLocaleString('ru-RU')} слов · {stats.scenes} сцен · {project.characters.length} персонажей</p><small>Изменён {formatDate(project.updatedAt)}</small></div>
       <button className="gold-button" onClick={() => continueProject()}>Продолжить сценарий →</button>
       <div className="home-current-stats">{[
-        ['Разработка', 'История и материалы', 'development'], ['Режиссёрский', `${director.shots} кадров`, 'director'], ['КПП', `${project.production?.days.length ?? 0} смен`, 'schedule'], ['Смета', 'Ресурсы и расходы', 'budget'], ['Продакшен', 'Дубли и выполнение КПП', 'footage'],
+        ['Разработка', 'История и материалы', 'development'], ['Режиссёрский', `${director.shots} кадров`, 'director'], ['План съёмок', `${project.production?.days.length ?? 0} смен`, 'schedule'], ['Ресурсы', 'Команда, техника и площадки', 'resources'], ['Аренда', 'Получение и возврат', 'rentals'], ['Смета', 'План и расходы', 'budget'], ['Продакшен', 'Дубли и выполнение КПП', 'footage'],
       ].map(([label, value, tab]) => <button key={tab} onClick={() => continueProject(tab)}><span>{label}</span><b>{value}</b></button>)}</div>
     </section>
     {deleteError&&<p role="alert" className="home-alert">{deleteError}</p>}<section className="home-library" aria-label="Библиотека проектов">

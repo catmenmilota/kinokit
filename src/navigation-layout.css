@@ -1,0 +1,99 @@
+@media screen {
+  .app .desktop-navigation-toggle {
+    flex-shrink:0;
+    min-height:40px;
+    white-space:nowrap;
+  }
+
+  .app .sidebar {
+    min-height:0;
+    overflow:hidden;
+  }
+
+  .app .sidebar nav {
+    flex:0 1 auto;
+    min-height:0;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+    scrollbar-width:thin;
+  }
+
+  .app .sidebar:has(.scene-list) nav {
+    max-height:55%;
+  }
+
+  .app .sidebar .scene-list {
+    flex:1 1 120px;
+    min-height:64px;
+    overflow-y:auto;
+    overscroll-behavior:contain;
+  }
+
+  .app .sidebar :is(.legal-links,.sidebar-separator,.scene-heading,.add-scene) {
+    flex-shrink:0;
+  }
+
+  .app .sidebar .sidebar-footer {
+    margin-top:auto;
+    flex-shrink:0;
+    min-width:0;
+  }
+
+  .app .sidebar-footer>div {min-width:0}
+  .app .sidebar-footer small {overflow-wrap:anywhere}
+
+  .app .legal-review-notice {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    margin:0 var(--panel-gutter,24px) 12px;
+    padding:10px 14px;
+    flex-shrink:0;
+    border:1px solid var(--border-subtle);
+    border-radius:12px;
+    background:var(--accent-soft);
+    color:var(--text-primary);
+    font-size:13px;
+    line-height:1.5;
+  }
+
+  .app .legal-review-notice button {
+    flex-shrink:0;
+    min-height:40px;
+  }
+}
+
+@media screen and (min-width:761px) {
+  .app[data-navigation-collapsed=true]>.workspace>.sidebar {display:none}
+  .app[data-navigation-collapsed=true]>.workspace>.main {
+    flex:1 1 100%;
+    min-width:0;
+  }
+}
+
+@media screen and (min-width:761px) and (max-width:1100px) {
+  .app .topbar {
+    height:auto;
+    min-height:104px;
+    flex-wrap:wrap;
+    gap:8px 12px;
+    padding:10px 18px;
+    flex-shrink:0;
+  }
+  .app .topbar .brand {width:auto}
+  .app .desktop-navigation-toggle {margin-left:auto}
+  .app .topbar .project-name {order:4;flex-basis:100%}
+  .app .topbar .project-name input {width:100%}
+}
+
+@media screen and (max-width:760px) {
+  .app .desktop-navigation-toggle {display:none}
+  .app .sidebar:has(.scene-list) nav {max-height:none}
+  .app .sidebar .scene-list {flex:0 1 30%;min-height:64px}
+  .app .legal-review-notice {flex-wrap:wrap;margin-inline:12px}
+}
+
+@media print {
+  .desktop-navigation-toggle,.legal-review-notice {display:none!important}
+}
