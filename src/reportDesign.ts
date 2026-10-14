@@ -3,6 +3,10 @@ import type { ScriptRun } from './domain';
 import { textRunsHtml } from './richTextModel';
 
 export interface ReportSection {
+  /** Semantic export selectors supplied by the report adapter, independent of presentation. */
+  part?: string;
+  columnFields?: (string | null)[];
+  rowFields?: (string | null)[];
   heading: string;
   rows: string[][];
   header?: boolean;

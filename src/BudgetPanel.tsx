@@ -1,8 +1,8 @@
+import { ExportActions } from './ExportCenter';
 import { RichTextField } from './richText';
 import { useId, useState } from 'react';
 import type { Project } from './domain';
 import { BUDGET_CATEGORIES, budgetCategoryLabel as categoryLabel, createActualExpense, createBudgetItem, getBudgetSummary, type ActualExpense, type BudgetItem } from './budget';
-import { exportBudgetCsv, exportBudgetDocx, printBudget } from './budgetExport';
 import { dayCost, emptyProduction, productionScenes, type ProductionData } from './production';
 import './budget.css';
 
@@ -15,7 +15,7 @@ export default function BudgetPanel({ project, onChange, embedded = false }: Bud
   const [tab, setTab] = useState<'plan' | 'actual'>('plan');
   const [dayFilter, setDayFilter] = useState('all'); const [categoryFilter, setCategoryFilter] = useState('all'); const [query, setQuery] = useState('');
   const [paidFilter, setPaidFilter] = useState('all');
-  const [notice, setNotice] = useState(''); const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
   const listId = useId();
   const production = project.production ?? emptyProduction();
   const items = production.budgetItems ?? []; const expenses = production.actualExpenses ?? [];
@@ -41,12 +41,6 @@ export default function BudgetPanel({ project, onChange, embedded = false }: Bud
   const dayOptions = (dayId: string | null) => <><option value="">Весь проект</option>{production.days.map((day, index) => <option key={day.id} value={day.id}>День {index + 1} · {day.date || 'без даты'}</option>)}{dayId && !production.days.some(day => day.id === dayId) && <option value={dayId}>Удалённая смена · расход сохранён</option>}</>;
   const dayWarning = (dayId: string | null) => dayId && !production.days.some(day => day.id === dayId) ? <small className="budget-orphan">Смена удалена. Сумма учтена в расходах проекта; при необходимости назначьте другую смену.</small> : null;
   const categoryInput = (value: string, onValue: (value: string) => void, aria: string) => <input aria-label={aria} list={listId} value={Object.hasOwn(BUDGET_CATEGORIES, value) ? BUDGET_CATEGORIES[value] : value} placeholder="Категория" onChange={event => { const next = categoryValue(event.target.value); if (categoryFilter !== 'all' && next !== categoryFilter) setCategoryFilter('all'); onValue(next); }}/>
-  const exportFile = async (kind: 'csv' | 'docx' | 'pdf') => {
-    setBusy(true); setNotice('');
-    try { if (kind === 'csv') exportBudgetCsv(project); else if (kind === 'docx') await exportBudgetDocx(project); else printBudget(project); setNotice(kind === 'pdf' ? 'Открыт документ для печати. В диалоге выберите «Сохранить как PDF».' : 'Полная смета и фактические расходы подготовлены к скачиванию.'); }
-    catch (error) { setNotice(error instanceof Error ? error.message : String(error)); }
-    finally { setBusy(false); }
-  };
   const add = () => {
     if (tab === 'plan') { const item = createBudgetItem(initialDay); if (categoryFilter !== 'all') item.category = categoryFilter; update(data => ({ ...data, budgetItems: [...items, item] })); }
     else { const expense = createActualExpense(initialDay); if (categoryFilter !== 'all') expense.category = categoryFilter; expense.paid = paidFilter === 'paid'; update(data => ({ ...data, actualExpenses: [...expenses, expense] })); }
@@ -54,7 +48,7 @@ export default function BudgetPanel({ project, onChange, embedded = false }: Bud
     setQuery('');
   };
   return <div className={`budget-panel ${embedded ? 'budget-embedded' : ''}`}>
-    <header className="budget-heading"><div><h2>Смета и фактические расходы</h2><p>Ставки смен, дополнительные статьи и расходы проекта.</p></div><div className="budget-export-actions"><button disabled={busy} onClick={() => void exportFile('csv')}>CSV</button><button disabled={busy} onClick={() => void exportFile('docx')}>DOCX</button><button disabled={busy} onClick={() => void exportFile('pdf')}>Печать / PDF</button></div></header>
+    <header className="budget-heading"><div><h2>Смета и фактические расходы</h2><p>Ставки смен, дополнительные статьи и расходы проекта.</p></div><ExportActions documents={['budget']} dayId={dayFilter!=='all'&&dayFilter!=='project'?dayFilter:undefined}/></header>
     {notice && <div className="budget-notice" role="status"><span>{notice}</span><button aria-label="Закрыть уведомление" onClick={() => setNotice('')}>×</button></div>}
     <div className="budget-overview">
       <section><span>План проекта</span><strong>{money(summary.planned.total)}</strong><small>База {money(automatic)} + дополнительные {money(summary.planned.additional)}</small></section>

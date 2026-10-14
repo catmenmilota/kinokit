@@ -1,17 +1,17 @@
-import { exportResourceCatalogCsv, exportResourceCatalogDocx, printResourceCatalog } from './resourceTrackingExport';
+import { ExportActions } from './ExportCenter';
 import { RichTextField } from './richText';
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { Project } from './domain';
 import { formatDirectorDuration, getShotSourceStatus } from './director';
 import {
-  castForDay, characterKey, createShootDay, dayCost, emptyProduction, exportProductionDocx,
+  castForDay, characterKey, createShootDay, dayCost, emptyProduction,
   equipmentForDay, initializeProductionEquipment, missingDayEquipment,
   locationsForDay, missingDayLocations,
   assignProductionShot, getDayShotDuration, moveScheduledShot, productionShots, removeScheduledShot,
   shiftHours, shotStatus, synchronizeProductionShots, type ScheduledShot,
   createLunchSlot, getLunchHours, getLunchWarning,
   crewForDay, resourcesForScene, sceneResourceWarnings, setSceneResources, removeSceneResources, type SceneResources,
-  printProduction, productionCost, productionScenes, sceneStatus, synchronizeProduction,
+  productionCost, productionScenes, sceneStatus, synchronizeProduction,
   type CastMember, type CrewMember, type EquipmentItem, type ProductionData, type ShootDay, type RentalLocation,
 } from './production';
 
@@ -70,15 +70,6 @@ export function ProductionPanel({ project, onChange, mode, initialDayId = '' }: 
     if (!selected) setSelectedId(next.days[0]?.id ?? '');
     const added = next.days.reduce((sum, day) => sum + (day.shots?.length ?? 0), 0) - before;
     setMessage(`Назначено новых кадров: ${added}. Они добавлены в последнюю смену. Порядок, время и примечания назначенных кадров сохранены; план сцен не изменён.`);
-  };
-  const exportCatalog = async (format: 'csv'|'docx'|'pdf') => { try { if(format === 'csv') exportResourceCatalogCsv(project); else if(format === 'docx') await exportResourceCatalogDocx(project); else printResourceCatalog(project); setMessage('Выгружены все каталоги и назначения сцен.'); } catch(error) { setMessage(error instanceof Error ? error.message : String(error)); } };
-  const exportDocument = async () => {
-    try { await exportProductionDocx(project, mode === 'calls' ? 'calls' : 'schedule', selected?.id); setMessage('Документ подготовлен к скачиванию.'); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось подготовить документ.'); }
-  };
-  const print = () => {
-    try { printProduction(project, mode === 'calls' ? 'calls' : 'schedule', selected?.id); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Не удалось открыть печать.'); }
   };
   const shiftDay = (dayId: string, delta: number) => {
     const rows = [...data.days]; const index = rows.findIndex(day => day.id === dayId); const target = index + delta;
@@ -283,7 +274,7 @@ export function ProductionPanel({ project, onChange, mode, initialDayId = '' }: 
 
   return <div className="production-panel" style={{ padding: '0 24px 32px', width: '100%', flex: '1 1 0', minWidth: 0, minHeight: 0, color: 'var(--text-primary)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
     <div style={{ ...flex, justifyContent: 'space-between', marginBottom: 18 }}><div><h2 style={{ margin: '0 0 8px' }}>{mode === 'resources' ? 'Команда и ресурсы проекта' : mode === 'schedule' ? 'План съёмочных смен' : 'Вызывные листы'}</h2><p style={{ margin: 0, color: 'var(--text-muted)' }}>{mode === 'resources' ? 'Настройте людей, технику и площадки здесь. Распределяйте их по сменам в отдельном плане съёмок.' : mode === 'schedule' ? 'Порядок съёмок, смены и стоимость. Связь со сценами сохраняется при перестановках в сценарии.' : 'Состав и вызовы группы для выбранной смены. Сцены и участники берутся из КПП.'}</p></div>
-      {mode === 'resources' ? <div style={flex}><button className="outline-button" onClick={()=>void exportCatalog('csv')}>CSV</button><button className="outline-button" onClick={()=>void exportCatalog('docx')}>Word</button><button className="outline-button" onClick={()=>void exportCatalog('pdf')}>PDF / печать</button><button className="outline-button" onClick={() => update({ ...data, roster: synchronizeProduction(project).roster })}>Обновить актёров из сценария</button></div> : <div style={flex}><button className="gold-button" onClick={synchronize}>Обновить из сценария</button><button className="outline-button" onClick={synchronizeShots} disabled={!shots.length}>Обновить кадры</button><button className="outline-button" disabled={!data.days.length} onClick={exportDocument}>DOCX</button><button className="outline-button" disabled={!data.days.length} onClick={print}>Печать / PDF</button></div>}</div>
+      {mode === 'resources' ? <div style={flex}><ExportActions documents={['resources']}/><button className="outline-button" onClick={() => update({ ...data, roster: synchronizeProduction(project).roster })}>Обновить актёров из сценария</button></div> : <div style={flex}><button className="gold-button" onClick={synchronize}>Обновить из сценария</button><button className="outline-button" onClick={synchronizeShots} disabled={!shots.length}>Обновить кадры</button><ExportActions documents={[mode==='calls'?'calls':'schedule']} dayId={mode==='calls'?selected?.id:undefined}/></div>}</div>
     <p className="workflow-guide">{mode === 'resources' ? '1. Заполните общие каталоги. 2. В «Техника и аренда» укажите получение и возврат. 3. В «План съёмок» назначьте сцены и кадры на смены. Стоимость смотрите в «Смета и расходы».' : mode === 'schedule' ? 'Создайте смены → назначьте сцены или кадры → проверьте состав. Общие каталоги находятся в «Команда и ресурсы», а выдача и возврат — в «Техника и аренда».' : 'Выберите смену из плана и уточните время вызова. Общий состав редактируется в «Команда и ресурсы».'}</p>
     {mode === 'resources' && <div style={{ ...flex, marginBottom: 18 }}>{([['roster', 'Актёры'], ['crew', 'Группа'], ['equipment', 'Техника'], ['locations', 'Площадки']] as const).map(([value, title]) => <button key={value} className={section === value ? 'gold-button' : 'outline-button'} onClick={() => setSection(value)}>{title}</button>)}</div>}
     {message && <div role="status" style={{ ...card, padding: 12 }}>{message}<button style={{ float: 'right' }} className="icon-button" aria-label="Закрыть сообщение" onClick={() => setMessage('')}>×</button></div>}

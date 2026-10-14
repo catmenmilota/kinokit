@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import App from './App';
 import AccountPanel from './AccountPanel';
 import { fetchShared, SHARE_SCOPES, type ShareScope, type Access, type Snapshot } from './sharing';
-import { downloadProject } from './io';
 import SharedView from './sharedViews';
 import {usePresence,type PresencePeer} from './presence';
 import PresenceBar from './PresenceBar';
 import GuestIdentity, { useGuestIdentity } from './GuestIdentity';
 import { useRememberSharedProject } from './availableProjects';
 import './sharing.css';
+import { ExportProvider, ExportActions } from './ExportCenter';
 
 function Reader({initial,access}:{initial:Snapshot;access:Access}) {
   const [snapshot,setSnapshot]=useState(initial); const [error,setError]=useState('');
@@ -22,7 +22,7 @@ function Reader({initial,access}:{initial:Snapshot;access:Access}) {
   useEffect(()=>{let alive=true;const timer=setInterval(()=>{void fetchShared(access).then(next=>{if(alive){setSnapshot(next);setError('');}}).catch(e=>{if(alive)setError(`Нет обновлений: ${e.message}`);});},2500);return()=>{alive=false;clearInterval(timer);};},[access]);
   const p=snapshot.project;
   if(snapshot.permission!=='view')return <App initialShared={{access,snapshot}}/>;
-  return <main className="shared-reader">{identity.prompt&&<GuestIdentity onConfirm={identity.confirm}/>}<header>{availableProject.error&&<p role="status">{availableProject.error} <button onClick={availableProject.retry}>Повторить</button></p>}<h1>{p.title}</h1><p>Общий проект · Только чтение · версия {snapshot.revision}</p>{!snapshot.scopes&&<button onClick={()=>downloadProject(p)}>Скачать проект</button>}<a href={location.pathname}>Мои проекты</a><PresenceBar peers={presence.peers} onFollow={follow}/>{presence.error&&<small role="status">Участники временно недоступны: {presence.error}</small>}<nav className="shared-tabs" aria-label="Доступные разделы">{allowed.map(key=><button key={key} aria-current={currentScope===key?'page':undefined} onClick={()=>{setScope(key);setBlockId(undefined);}}>{SHARE_SCOPES[key]}</button>)}</nav>{error&&<p role="status">{error}</p>}</header><SharedView snapshot={snapshot} scope={currentScope} onBlock={setBlockId} peers={presence.peers}/></main>;
+  return <ExportProvider project={p} scopes={snapshot.scopes} onError={setError}><main className="shared-reader">{identity.prompt&&<GuestIdentity onConfirm={identity.confirm}/>}<header>{availableProject.error&&<p role="status">{availableProject.error} <button onClick={availableProject.retry}>Повторить</button></p>}<h1>{p.title}</h1><p>Общий проект · Только чтение · версия {snapshot.revision}</p><ExportActions/><a href={location.pathname}>Мои проекты</a><PresenceBar peers={presence.peers} onFollow={follow}/>{presence.error&&<small role="status">Участники временно недоступны: {presence.error}</small>}<nav className="shared-tabs" aria-label="Доступные разделы">{allowed.map(key=><button key={key} aria-current={currentScope===key?'page':undefined} onClick={()=>{setScope(key);setBlockId(undefined);}}>{SHARE_SCOPES[key]}</button>)}</nav>{error&&<p role="status">{error}</p>}</header><SharedView snapshot={snapshot} scope={currentScope} onBlock={setBlockId} peers={presence.peers}/></main></ExportProvider>;
 }
 export default function SharedEntry({access}:{access:Access}) {
   const [snapshot,setSnapshot]=useState<Snapshot|null>(null);const [error,setError]=useState('');

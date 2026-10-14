@@ -42,11 +42,11 @@ export async function exportBudgetDocx(project: Project): Promise<void> {
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
     footers: { default: reportDocxFooter(project.title) }, children: [
     ...reportDocxTitle('Смета и фактические расходы', project.title),
-    ...styledSections(project).flatMap(reportDocxSection),
+    ...budgetReportSections(project).flatMap(reportDocxSection),
   ] }] });
   download(await Packer.toBlob(document), `${filename(project.title)}.docx`);
 }
-function styledSections(project: Project): ReportSection[] {
+export function budgetReportSections(project: Project): ReportSection[] {
   return sections(project).map(section => {
     const report:ReportSection = { heading:section.title, rows:section.rows, header:section.title !== 'Основа расчёта', kind:section.title === 'Итоги проекта' ? 'summary' : undefined };
     const items = section.title === 'Дополнительные статьи сметы' ? project.production?.budgetItems : section.title === 'Фактические расходы' ? project.production?.actualExpenses : undefined;
@@ -55,7 +55,7 @@ function styledSections(project: Project): ReportSection[] {
   });
 }
 export function printBudget(project: Project): void {
-  const data = styledSections(project);
+  const data = budgetReportSections(project);
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати сметы.');
   popup.document.write(reportHtml('Смета и фактические расходы', project.title, data, true));

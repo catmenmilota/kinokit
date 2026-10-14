@@ -18,7 +18,7 @@ export function montageRows(project: Project, takes: ShootingTake[]): string[][]
   });
 }
 const headers = ['Сцена', 'Кадр', 'Дубль', 'Оценка', 'Смена / дата съёмки', 'Карта / носитель', 'Файл', 'TC IN', 'TC OUT', 'Сек.', 'Описание', 'Монтажные заметки'];
-function sections(project: Project, takes: ShootingTake[]): ReportSection[] {
+export function montageReportSections(project: Project, takes: ShootingTake[]): ReportSection[] {
   const rows = montageRows(project, takes);
   return [{ heading: `Монтажный лист · ${takes.length} дублей`, header: true,
     columnWidths:[9,7,10,10,28,27,9],
@@ -40,11 +40,11 @@ export function exportMontageCsv(project: Project, takes: ShootingTake[]) {
 export async function exportMontageDocx(project: Project, takes: ShootingTake[]) {
   const document = new Document({ creator:'КИНОКИТ', title:`${project.title} — монтажный лист`, sections:[{
     properties:{page:{size:{orientation:PageOrientation.LANDSCAPE,width:16838,height:11906},margin:{top:680,bottom:680,left:680,right:680}}},
-    footers:{default:reportDocxFooter(project.title)}, children:[...reportDocxTitle('Монтажный лист',project.title),...sections(project,takes).flatMap(reportDocxSection)],
+    footers:{default:reportDocxFooter(project.title)}, children:[...reportDocxTitle('Монтажный лист',project.title),...montageReportSections(project,takes).flatMap(reportDocxSection)],
   }] });
   download(project,await Packer.toBlob(document),'docx');
 }
 export function printMontage(project: Project, takes: ShootingTake[]) {
   const popup = window.open('','_blank'); if (!popup) throw new Error('Разрешите всплывающее окно для печати.');
-  popup.document.write(reportHtml('Монтажный лист',project.title,sections(project,takes),true)); popup.document.close(); popup.focus();
+  popup.document.write(reportHtml('Монтажный лист',project.title,montageReportSections(project,takes),true)); popup.document.close(); popup.focus();
 }

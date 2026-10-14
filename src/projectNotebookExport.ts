@@ -73,7 +73,7 @@ function record(project: Project, heading: string, values: [string, string, stri
   return section;
 }
 
-function sections(project: Project, mode: NotebookSection): ReportSection[] {
+export function notebookReportSections(project: Project, mode: NotebookSection): ReportSection[] {
   if(mode==='statistics')return statisticsSections(project);
   const result: ReportSection[] = [];
   const scenes = getScenes(project.blocks);
@@ -137,16 +137,16 @@ function download(project: Project, mode: NotebookSection, blob: Blob, extension
 }
 export function exportProjectNotebookCsv(project: Project, mode: NotebookSection): void {
   const cell=(value:string)=>`"${(/^\s*[=+@-]/.test(value)?`'${value}`:value).replace(/"/g,'""')}"`;
-  const rows=[[NOTEBOOK_TITLES[mode],project.title],...sections(project,mode).flatMap(section=>[[],[section.heading],...section.rows])];
+  const rows=[[NOTEBOOK_TITLES[mode],project.title],...notebookReportSections(project,mode).flatMap(section=>[[],[section.heading],...section.rows])];
   download(project,mode,new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'csv');
 }
 export async function exportProjectNotebookDocx(project: Project, mode: NotebookSection): Promise<void> {
   const document=new Document({creator:'КИНОКИТ',title:`${project.title} — ${NOTEBOOK_TITLES[mode]}`,styles:{default:{document:{run:{font:'Arial',size:19}}}},sections:[{
     properties:{page:{size:{width:11906,height:16838},margin:{top:850,bottom:850,left:850,right:850}}},footers:{default:reportDocxFooter(project.title)},
-    children:[...reportDocxTitle(NOTEBOOK_TITLES[mode],project.title),...sections(project,mode).flatMap(reportDocxSection)],
+    children:[...reportDocxTitle(NOTEBOOK_TITLES[mode],project.title),...notebookReportSections(project,mode).flatMap(reportDocxSection)],
   }]}); download(project,mode,await Packer.toBlob(document),'docx');
 }
 export function printProjectNotebook(project: Project, mode: NotebookSection): void {
   const popup=window.open('','_blank','width=1000,height=800'); if(!popup)throw new Error('Разрешите всплывающее окно для печати документа.');
-  popup.document.write(reportHtml(NOTEBOOK_TITLES[mode],project.title,sections(project,mode))); popup.document.close();popup.focus();
+  popup.document.write(reportHtml(NOTEBOOK_TITLES[mode],project.title,notebookReportSections(project,mode))); popup.document.close();popup.focus();
 }

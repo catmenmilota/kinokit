@@ -196,7 +196,7 @@ function scriptParagraph(block: ScriptBlock, strict: boolean, previous?: ScriptB
   });
   return block.type === 'title' ? [new Paragraph({ text: 'ТИТР:', spacing: { before: 240, after: 240 }, keepNext: true }), paragraph] : [paragraph];
 }
-export function createDocxDocument(project: Project, fallback?: Partial<ScreenplayExportSettings>): Document {
+export function createDocxDocument(project: Project, fallback?: Partial<ScreenplayExportSettings>, parts: { title?: boolean; body?: boolean } = {}): Document {
   const development = getDevelopment(project);
   const title = development.titlePage;
   const settings = getScreenplayExportSettings(project, fallback);
@@ -214,10 +214,10 @@ export function createDocxDocument(project: Project, fallback?: Partial<Screenpl
     ...(title.year ? [new Paragraph({ text: title.year, alignment: AlignmentType.CENTER, spacing: { before: 480 } })] : []),
   ];
   return new Document({ styles: { default: { document: { run: { font: 'Courier New', size: 24 } } } },
-    sections: [{ properties: { page: { size: { width: cm(21), height: cm(29.7) },
+    sections: [...(parts.title !== false ? [{ properties: { page: { size: { width: cm(21), height: cm(29.7) },
       margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5) } } },
-      children: titlePage },
-    { properties: { page: { pageNumbers: { start: 1 }, size: { width: cm(21), height: cm(29.7) },
+      children: titlePage }] : []),
+    ...(parts.body !== false ? [{ properties: { page: { pageNumbers: { start: 1 }, size: { width: cm(21), height: cm(29.7) },
       margin: { top: cm(2.5), bottom: cm(1.25), left: cm(3.75), right: cm(2.5), header: cm(1.25), footer: cm(0.5) } } },
       headers: { default: new Header({ children: [header] }) },
       footers: { default: new Footer({ children: settings.footer ? [new Paragraph({ children: [furnitureRun(settings.footer)], alignment: AlignmentType.LEFT })] : [] }) },
@@ -227,7 +227,7 @@ export function createDocxDocument(project: Project, fallback?: Partial<Screenpl
           : block.type === 'dialogue' && settings.dialogueNumbers ? numbering?.dialogue : undefined;
         return scriptParagraph(block, project.strictFormatting !== false, project.blocks[index - 1], project.scriptAlignment !== 'left', number,
           development.settings.styles[block.type] ?? DEFAULT_BLOCK_STYLES[block.type]);
-      }) }] });
+      }) }] : []) ]});
 }
 export async function exportDocx(project: Project, fallback?: Partial<ScreenplayExportSettings>): Promise<void> {
   download(await Packer.toBlob(createDocxDocument(project, fallback)), `${filename(project.title)}.docx`);

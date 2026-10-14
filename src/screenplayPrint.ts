@@ -6,7 +6,7 @@ const escapeHtml=(text:string)=>text.replace(/[&<>"']/g,char=>({'&':'&amp;','<':
 const cssString=(text:string)=>`"${text.replace(/[\\"<>\u0000-\u001f]/g,char=>`\\${char.codePointAt(0)!.toString(16)} `)}"`;
 
 /** A separate document avoids leaking editor decorations or mobile layout into printed pages. */
-export function screenplayPrintHtml(project:Project,settings:ScreenplayExportSettings=getScreenplayExportSettings(project)):string {
+export function screenplayPrintHtml(project:Project,settings:ScreenplayExportSettings=getScreenplayExportSettings(project),parts:{title?:boolean;body?:boolean}={}):string {
   const development=getDevelopment(project);const title=development.titlePage;
   const strict=project.strictFormatting!==false;
   const base=strict?DEFAULT_BLOCK_STYLES.action:{...DEFAULT_BLOCK_STYLES.action,...development.settings.styles.action};
@@ -37,10 +37,10 @@ export function screenplayPrintHtml(project:Project,settings:ScreenplayExportSet
       @top-right{content:${settings.pageNumbers?'counter(page) "."':'none'};font:${base.fontSize}pt/1 ${cssString(base.fontFamily)},monospace;vertical-align:middle}
       @bottom-left{content:${settings.footer?cssString(settings.footer):'none'};font:${base.fontSize}pt/1 ${cssString(base.fontFamily)},monospace;white-space:pre-wrap;vertical-align:middle}
     }
-    @page:first{counter-reset:page 0;@top-left{content:none}@top-right{content:none}@bottom-left{content:none}}
+    ${parts.title !== false ? "@page:first{counter-reset:page 0;@top-left{content:none}@top-right{content:none}@bottom-left{content:none}}" : ""}
     @media print{.print-controls{display:none}.document{width:auto;margin:0;padding:0;box-shadow:none}}
     @media screen and (max-width:850px){.document{margin:12px 0}}
-  </style></head><body><div class="print-controls"><button onclick="window.print()">Печать / сохранить PDF</button><span>A4 · Отключите стандартные колонтитулы браузера. Пользовательские колонтитулы и номера страниц поддерживаются в современных Chrome/Edge; проверьте предпросмотр.</span></div><main class="document"><section class="title-page"><div class="title-center"><h1>${escapeHtml(title.title||project.title)}</h1>${[title.genre,title.author,title.additional].filter(Boolean).map(value=>`<p>${escapeHtml(value)}</p>`).join('')}</div><footer><span class="title-contacts">${escapeHtml(title.contacts)}</span><span>${escapeHtml(title.year)}</span></footer></section><article>${paragraphs}</article></main></body></html>`;
+  </style></head><body><div class="print-controls"><button onclick="window.print()">Печать / сохранить PDF</button><span>A4 · Отключите стандартные колонтитулы браузера. Пользовательские колонтитулы и номера страниц поддерживаются в современных Chrome/Edge; проверьте предпросмотр.</span></div><main class="document">${parts.title !== false ? `<section class="title-page"><div class="title-center"><h1>${escapeHtml(title.title||project.title)}</h1>${[title.genre,title.author,title.additional].filter(Boolean).map(value=>`<p>${escapeHtml(value)}</p>`).join('')}</div><footer><span class="title-contacts">${escapeHtml(title.contacts)}</span><span>${escapeHtml(title.year)}</span></footer></section>` : ""}${parts.body !== false ? `<article>${paragraphs}</article>` : ""}</main></body></html>`;
 }
 
 export function printScreenplay(project:Project,settings:ScreenplayExportSettings):void {

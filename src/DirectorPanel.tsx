@@ -1,8 +1,8 @@
+import { ExportActions } from './ExportCenter';
 import { RichTextField } from './richText';
 import { useEffect, useRef, useState } from 'react';
 import { getScenes, type Project } from './domain';
 import { MAX_STORYBOARD_SIZE, MAX_STORYBOARD_TOTAL, createDirectorShot, formatDirectorDuration, generateDirector, getDirector, getDirectorCell, getDirectorStatistics, getShotSourceStatus, groupDirectorShots, insertDirectorShotAfter, removeDirectorShot, reorderDirectorShot, sourceActions, type DirectorData, type DirectorShot, type StoryboardImage } from './director';
-import { exportDirectorDocx, printDirector } from './directorExport';
 import './director.css';
 
 export interface DirectorPanelProps { project: Project; onChange: (next: Project) => void; onSchedule?: () => void }
@@ -36,7 +36,6 @@ export default function DirectorPanel({ project, onChange, onSchedule }: Directo
   const generate = () => { const before = director.shots.length; const next = generateDirector(project); onChange(next); setNotice(`Добавлено кадров: ${(next.director?.shots.length ?? 0) - before}. Ваши описания и ручные правки сохранены.`); };
   const addManual = () => { const sceneId = scenes.some(scene => scene.id === targetScene) ? targetScene : null; const shot = createDirectorShot(sceneId); pendingFocus.current = shot.id; update(data => ({ ...data, shots: [...data.shots, shot] })); setNotice('Добавлен ручной кадр.'); };
   const addAfter = (shot: DirectorShot) => { const next = createDirectorShot(shot.sceneId); pendingFocus.current = next.id; onChange(insertDirectorShotAfter(project, shot.id, next)); setNotice('Ручной кадр добавлен сразу после выбранного, в той же сцене.'); };
-  const exportFile = async (kind: 'docx' | 'pdf') => { setBusy(true); setNotice(''); try { if (kind === 'docx') await exportDirectorDocx(project); else await printDirector(project); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } finally { setBusy(false); } };
   const acceptImages = async (files: FileList | null) => {
     const targetId = uploadTarget.current; if (!files?.length || !targetId) return;
     setBusy(true); const images: StoryboardImage[] = []; const errors: string[] = [];
@@ -64,7 +63,7 @@ export default function DirectorPanel({ project, onChange, onSchedule }: Directo
     <div className="director-summary"><div><h2>От текста — к кадру</h2><p>Один абзац действия становится одним кадром. Описания кадров живут отдельно от сценарного текста.</p></div><button className="director-primary" onClick={generate}>↻ Сформировать из сценария</button></div>
     <div className="director-statbar"><span><b>{statistics.shots}</b> кадров</span><span><b>{formatDirectorDuration(statistics.duration)}</b> указанный хронометраж</span><span>{statistics.timedShots} с длительностью</span><span>{statistics.storyboardImages} изображений</span>{statistics.changedShots > 0 && <span className="director-warning">{statistics.changedShots} изменённых исходников</span>}{statistics.deletedSources > 0 && <span className="director-warning">{statistics.deletedSources} удалённых исходников</span>}</div>
     {notice && <div className="director-notice" role="status"><span>{notice}</span><button aria-label="Закрыть уведомление" onClick={() => setNotice('')}>×</button></div>}
-    <div className="director-actions"><div className="director-add"><select aria-label="Сцена для нового кадра" value={targetScene} onChange={event => setTargetScene(event.target.value)}><option value="">Вне сцены</option>{scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.number}. {scene.title}</option>)}</select><button className="director-secondary" onClick={addManual}>＋ Ручной кадр</button></div><div>{onSchedule && <button className="director-secondary" onClick={onSchedule}>КПП →</button>}<button className="director-secondary" onClick={() => setColumnsOpen(value => !value)}>▥ Колонки</button><button className="director-secondary" disabled={busy || !director.shots.length} onClick={() => void exportFile('docx')}>DOCX</button><button className="director-secondary" disabled={busy || !director.shots.length} onClick={() => void exportFile('pdf')}>Печать / PDF</button></div></div>
+    <div className="director-actions"><div className="director-add"><select aria-label="Сцена для нового кадра" value={targetScene} onChange={event => setTargetScene(event.target.value)}><option value="">Вне сцены</option>{scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.number}. {scene.title}</option>)}</select><button className="director-secondary" onClick={addManual}>＋ Ручной кадр</button></div><div>{onSchedule && <button className="director-secondary" onClick={onSchedule}>КПП →</button>}<button className="director-secondary" onClick={() => setColumnsOpen(value => !value)}>▥ Колонки</button><ExportActions documents={['director']}/></div></div>
     {columnsOpen && <section className="director-columns">
       <h3>Дополнительные колонки</h3>
       <p>Свободные колонки хранят ваши значения. «Реплики» автоматически показывают имена персонажей, ремарки и диалоги из сценария; редактируйте их в редакторе сценария.</p>

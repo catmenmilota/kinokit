@@ -27,7 +27,7 @@ function rowValues(booking: ResourceBooking, number: number, name: string, shift
     booking.returnedDate, bookingStatus[booking.status], booking.notes, shifts.join('\n'), catalogStatus];
 }
 
-function sections(project: Project): ReportSection[] {
+export function rentalReportSections(project: Project): ReportSection[] {
   const all = entries(project);
   const rows = all.map(({ booking, number, name, missing }) => [String(number), `${name}${missing ? '\nНет в каталоге' : ''}`,
     String(booking.quantity), `${dateLabel(booking.startDate)} → ${dateLabel(booking.endDate)}`, bookingStatus[booking.status], booking.responsible]);
@@ -70,20 +70,20 @@ export function exportResourceTrackingCsv(project: Project): void {
 export async function exportResourceTrackingDocx(project: Project): Promise<void> {
   const document = new Document({ creator: 'КИНОКИТ', title: `${project.title} — ${title}`, styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
-      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(title, project.title), ...sections(project).flatMap(reportDocxSection)] }] });
+      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(title, project.title), ...rentalReportSections(project).flatMap(reportDocxSection)] }] });
   download(project, await Packer.toBlob(document), 'docx');
 }
 
 export function printResourceTracking(project: Project): void {
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати журнала техники и аренды.');
-  popup.document.write(reportHtml(title, project.title, sections(project), true));
+  popup.document.write(reportHtml(title, project.title, rentalReportSections(project), true));
   popup.document.close(); popup.focus();
 }
 
 const catalogTitle = 'Каталоги команды и ресурсов';
 const rateLabel = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 });
-function catalogSections(project: Project, includeIds = false): ReportSection[] {
+export function resourceCatalogReportSections(project: Project, includeIds = false): ReportSection[] {
   const data = project.production ?? emptyProduction();
   const sections: ReportSection[] = [
     { heading: 'Актёры', header: true, rows: [['Персонаж', 'Актёр', 'Контакт', 'Вызов по умолчанию', 'Ставка за смену', ...(includeIds ? ['ID'] : [])],
@@ -142,20 +142,20 @@ function catalogSections(project: Project, includeIds = false): ReportSection[] 
 
 export function exportResourceCatalogCsv(project: Project): void {
   const cell = (value: string) => `"${(/^\s*[=+@-]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
-  const rows = [[catalogTitle, project.title], ...catalogSections(project, true).flatMap(section => [[], [section.heading], ...section.rows])];
+  const rows = [[catalogTitle, project.title], ...resourceCatalogReportSections(project, true).flatMap(section => [[], [section.heading], ...section.rows])];
   download(project, new Blob(['\uFEFF', rows.map(row => row.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'csv', 'каталоги и назначения');
 }
 
 export async function exportResourceCatalogDocx(project: Project): Promise<void> {
   const document = new Document({ creator: 'КИНОКИТ', title: `${project.title} — ${catalogTitle}`, styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
-      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(catalogTitle, project.title), ...catalogSections(project).flatMap(reportDocxSection)] }] });
+      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(catalogTitle, project.title), ...resourceCatalogReportSections(project).flatMap(reportDocxSection)] }] });
   download(project, await Packer.toBlob(document), 'docx', 'каталоги и назначения');
 }
 
 export function printResourceCatalog(project: Project): void {
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати каталогов.');
-  popup.document.write(reportHtml(catalogTitle, project.title, catalogSections(project), true));
+  popup.document.write(reportHtml(catalogTitle, project.title, resourceCatalogReportSections(project), true));
   popup.document.close(); popup.focus();
 }

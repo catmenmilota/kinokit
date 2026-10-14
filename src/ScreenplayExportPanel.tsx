@@ -1,4 +1,5 @@
 import type { Project } from './domain';
+import { ExportActions } from './ExportCenter';
 import { usePreferences } from './preferences';
 import { getScreenplayExportSettings, type ScreenplayExportSettings } from './screenplayExportSettings';
 
@@ -7,7 +8,7 @@ export default function ScreenplayExportPanel({ project, onChange }: { project: 
   const settings = getScreenplayExportSettings(project, { sceneNumbers: preferences.showSceneNumbers, dialogueNumbers: preferences.showDialogueNumbers });
   const update = (patch: Partial<ScreenplayExportSettings>) => onChange({ ...project, screenplayExport: { ...settings, ...patch } });
   return <section className="dev-sheet screenplay-export-settings">
-    <div className="dev-section-header"><h3>Экспорт литературного сценария</h3></div>
+    <div className="dev-section-header"><h3>Экспорт литературного сценария</h3><ExportActions documents={['screenplay']}/></div>
     {([['sceneNumbers', 'Нумеровать сцены'], ['dialogueNumbers', 'Нумеровать реплики'], ['pageNumbers', 'Нумеровать страницы']] as const).map(([key, label]) =>
       <label className="dev-checkbox" key={key}><input type="checkbox" checked={settings[key]} onChange={event => update({ [key]: event.target.checked })}/>{label}</label>)}
     <div className="dev-form-grid">
