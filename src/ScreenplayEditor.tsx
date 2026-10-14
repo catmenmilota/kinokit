@@ -206,11 +206,15 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
       }},
     onUpdate:({editor})=>{
       if(syncing.current)return;
-      const {project,onChange}=latest.current;const blocks=blocksOf(editor);
+      const {project,onChange,onActive}=latest.current;const blocks=blocksOf(editor);
       const next={...project,blocks,comments:[...reconcileCommentAnchors(project.comments,project.blocks,blocks)]};
       latest.current={...latest.current,project:next};
       const peer=editors.current[side==='left'?'right':'left'];
       if(peer&&!peer.isDestroyed){syncing.current=true;try{syncDocument(peer,editor.getJSON());}finally{syncing.current=false;}}
+      // Structural edits can replace the current block without a selection event.
+      // Publish its mapped caret block with the document, before parent navigation runs.
+      const caretBlock=editor.state.selection.$from.parent.attrs.id;
+      if(caretBlock)onActive(caretBlock);
       onChange(next);reportCursor(editor);captureCommentTarget(editor);setTick(n=>n+1);refreshSuggestion(editor);
     },
     onFocus:({editor})=>{if(syncing.current)return;activeSide.current=side;setActivePane(side);const id=editor.state.selection.$from.parent.attrs.id;if(id)latest.current.onActive(id);reportCursor(editor);captureCommentTarget(editor);refreshSuggestion(editor);},
@@ -368,12 +372,12 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     if((event.ctrlKey||event.metaKey)&&!event.altKey&&['f','h'].includes(event.key.toLowerCase())){event.preventDefault();openSearch(event.key.toLowerCase()==='h');}
     if(event.key==='Escape'){setFormatOpen(false);setSearchOpen(false);}
   };window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);});
-  const setType=(kind:BlockType)=>editor?.chain().focus().updateAttributes('paragraph',{kind}).run();
+  const setType=(kind:BlockType)=>editor?.chain().focus(undefined,{scrollIntoView:false}).updateAttributes('paragraph',{kind}).run();
   const moveBlock=(direction:number)=>{if(!editor)return;const index=project.blocks.findIndex(b=>b.id===active);const next=project.blocks[index+direction];
     if(next){onActive(next.id);editor.state.doc.descendants((node,pos)=>{if(node.attrs.id===next.id){editor.chain().focus().setTextSelection(pos+1).scrollIntoView().run();return false;}});}};
   const removeBlock=()=>{if(!editor)return;const {$from}=editor.state.selection;
     if(editor.state.doc.childCount===1){editor.commands.clearContent();return;}
-    editor.chain().focus().deleteRange({from:$from.before(),to:$from.after()}).run();};
+    editor.chain().focus(undefined,{scrollIntoView:false}).deleteRange({from:$from.before(),to:$from.after()}).run();};
   const updateDictionary=()=>{
     const value=candidate.trim();if(!value)return;
     const suggestions=getSuggestions(project);const list=[...suggestions[dictionary]];
@@ -397,14 +401,14 @@ export default function ScreenplayEditor({project,onChange,active,onActive,zen,o
     <div className="script-main" inert={mobile&&inspectorOpen&&!zen}>
       <div className="toolbar">
         <select aria-label="Тип блока" value={selected?.type??'action'} onChange={e=>setType(e.target.value as BlockType)}>{types.map(t=><option key={t} value={t}>{BLOCK_LABELS[t]}</option>)}</select>
-        <button className="icon-button" title="Добавить блок после текущего" onClick={()=>editor?.chain().focus().splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:'action'}).run()}>＋</button>
-        <button className="icon-button" title="Удалить текущий блок" onClick={removeBlock}>⌫</button><span className="toolbar-line"/>
+        <button className="icon-button" title="Добавить блок после текущего" onMouseDown={event=>event.preventDefault()} onClick={()=>editor?.chain().focus(undefined,{scrollIntoView:false}).splitBlock().updateAttributes('paragraph',{id:crypto.randomUUID(),kind:'action'}).run()}>＋</button>
+        <button className="icon-button" title="Удалить текущий блок" onMouseDown={event=>event.preventDefault()} onClick={removeBlock}>⌫</button><span className="toolbar-line"/>
         <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleBold().run()} title="Полужирный выделенный текст (Ctrl+B)"><b>B</b></button>
         <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleItalic().run()} title="Курсив выделенного текста (Ctrl+I)"><i>I</i></button>
         <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleUnderline().run()} title="Подчёркивание (Ctrl+U)"><u>U</u></button>
         <button className="format-button" disabled={strict} onMouseDown={e=>e.preventDefault()} onClick={()=>editor?.chain().focus().toggleHighlight().run()} title="Выделить маркером">▰</button>
-        <button className="icon-button" disabled={!editor?.can().undo()} onClick={()=>editor?.chain().focus().undo().run()} title="Отменить Ctrl+Z">↶</button>
-        <button className="icon-button" disabled={!editor?.can().redo()} onClick={()=>editor?.chain().focus().redo().run()} title="Повторить Ctrl+Shift+Z">↷</button>
+        <button className="icon-button" disabled={!editor?.can().undo()} onMouseDown={event=>event.preventDefault()} onClick={()=>editor?.chain().focus(undefined,{scrollIntoView:false}).undo().run()} title="Отменить Ctrl+Z">↶</button>
+        <button className="icon-button" disabled={!editor?.can().redo()} onMouseDown={event=>event.preventDefault()} onClick={()=>editor?.chain().focus(undefined,{scrollIntoView:false}).redo().run()} title="Повторить Ctrl+Shift+Z">↷</button>
         <button className="format-button" aria-pressed={(project.scriptAlignment??'justify')==='justify'} title="Текст по ширине" onClick={()=>onChange({...project,scriptAlignment:(project.scriptAlignment??'justify')==='justify'?'left':'justify'})}>☰</button><div className="toolbar-spacer"/><button className="template-button active" onClick={()=>onChange({...project,strictFormatting:!strict})}>{strict?'Стандарт сценария':'Свободный формат'}</button>
         <button className="icon-button" title="Панель типов блоков" onClick={()=>{setFormatOpen(v=>!v);setInspectorOpen(true);}}>≡</button>
         <button className="icon-button" title="Комментарий к выделению или блоку · Ctrl+Alt+M" aria-label="Добавить комментарий" onMouseDown={event=>event.preventDefault()} onClick={()=>{if(editor)captureCommentTarget(editor);if(zen)onZen();setInspectorOpen(true);window.requestAnimationFrame(()=>commentInput.current?.focus());}}>✎</button>
