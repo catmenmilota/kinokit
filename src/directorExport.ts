@@ -70,3 +70,18 @@ export async function printDirector(project: Project): Promise<void> {
     popup.focus(); popup.print();
   } catch (error) { popup.close(); throw error; }
 }
+
+/** Tabular director data; images are represented by their metadata, not binary content. */
+export function directorReportSections(project: Project): import('./reportDesign').ReportSection[] {
+  const director = getDirector(project); let frame = 0;
+  return groupDirectorShots(project).filter(group => group.shots.length).map(group => ({
+    heading: `${group.number ? `${group.number}. ` : ''}${group.title}`, header: true, numericColumns: [6],
+    rows: [['Кадр', 'Описание', 'План / крупность', 'Камера', 'Движение', 'Звук', 'Сек.', ...director.columns.map(column => column.name), 'Раскадровки (метаданные)'],
+      ...group.shots.map(shot => [String(++frame), shot.description, shot.framing, shot.camera, shot.movement, shot.sound, String(shot.duration), ...director.columns.map(column => getDirectorCell(project, shot, column)), shot.storyboards.map(image => `${image.name} · ${image.mimeType} · ${image.size} байт`).join('\n')])],
+  }));
+}
+
+export async function exportDirectorXlsx(project: Project): Promise<void> {
+  const { downloadXlsx, reportXlsxSheets } = await import('./xlsx');
+  await downloadXlsx(`${project.title} — режиссёрский сценарий`, reportXlsxSheets(directorReportSections(project)));
+}

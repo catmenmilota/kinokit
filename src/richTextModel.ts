@@ -60,6 +60,8 @@ export function normalizeProjectTextFormats(project: Project): Project {
     for(const ref of day.scenes) { add(`production:${day.id}:${ref.blockId}`,ref); add(`production:${day.id}:${ref.blockId}:custom`,ref.customValues); }
     for(const ref of day.shots ?? []) { add(`production:${day.id}:${ref.shotId}`,ref); add(`production:${day.id}:${ref.shotId}:custom`,ref.customValues); }
   }
+  for(const ref of project.production?.unassignedScenes ?? []) { add(`production:backlog:${ref.blockId}`,ref); add(`production:backlog:${ref.blockId}:custom`,ref.customValues); }
+  for(const ref of project.production?.unassignedShots ?? []) { add(`production:backlog:${ref.shotId}`,ref); add(`production:backlog:${ref.shotId}:custom`,ref.customValues); }
   for(const item of [...(project.production?.budgetItems ?? []),...(project.production?.actualExpenses ?? [])]) add(`budget:${item.id}`,item);
   for(const shot of project.director?.shots ?? []) { add(`director:${shot.id}`,shot); add(`director:${shot.id}:cell`,shot.cells); }
   for(const note of project.planning?.notes ?? []) add(`notes:${note.id}`,note);

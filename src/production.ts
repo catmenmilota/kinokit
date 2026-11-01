@@ -12,6 +12,7 @@ export interface ScheduledScene {
   customValues?: Record<string, string>;
 }
 export interface ScheduledShot {
+  sceneAssignmentId?: string;
   timing?: { makeupMinutes: number; setupMinutes: number; motor: string };
   shotId: string; sourceDescription: string; sourceSignature: string; start: string; end: string; notes: string;
   customValues?: Record<string, string>;
@@ -45,6 +46,7 @@ export interface CrewMember { id: string; role: string; name: string; contact: s
 export interface EquipmentItem { id: string; name: string; quantity: number; rate: number }
 export interface ProductionData {
   customFields?: ProductionCustomField[];
+  unassignedScenes?: ScheduledScene[]; unassignedShots?: ScheduledShot[];
   resourceBookings?: ResourceBooking[];
   days: ShootDay[]; roster: CastMember[]; crew: CrewMember[]; equipment: EquipmentItem[]; locations?: RentalLocation[];
   budgetItems?: BudgetItem[]; actualExpenses?: ActualExpense[];
@@ -216,16 +218,53 @@ export function getDayShotDuration(day: ShootDay, shots: ProductionShot[]): numb
 function shotReference(shot: ProductionShot): ScheduledShot {
   return { shotId: shot.shotId, sourceDescription: shot.description, sourceSignature: shot.sourceSignature, start: '', end: '', notes: '' };
 }
+/** Follow moved scene assignments only for shots that were attached automatically. */
+export function applySceneShotAssignments(project: Project, next: ProductionData): ProductionData {
+  const previous = new Map((project.production?.days ?? []).flatMap(day => day.scenes.map(ref => [ref.blockId,day.id] as const)));
+  const destination = new Map(next.days.flatMap(day => day.scenes.map(ref => [ref.blockId,day.id] as const)));
+  if(previous.size===destination.size&&[...destination].every(([id,day])=>previous.get(id)===day))return next;
+  const data = structuredClone(next);
+  for (const [sceneId] of previous) {
+    if (destination.has(sceneId)) continue;
+    for (const day of data.days) {
+      const moving = (day.shots ?? []).filter(ref => ref.sceneAssignmentId === sceneId);
+      if (moving.length) {
+        data.unassignedShots = [...(data.unassignedShots ?? []).filter(ref => !moving.some(row => row.shotId === ref.shotId)),...moving];
+        day.shots = (day.shots ?? []).filter(ref => ref.sceneAssignmentId !== sceneId);
+      }
+    }
+  }
+  const sources = productionShots(project);
+  for (const [sceneId,dayId] of destination) {
+    if (previous.get(sceneId) === dayId) continue;
+    const target = data.days.find(day => day.id === dayId)!;
+    const linked = [...data.days.flatMap(day => day.shots ?? []),...(data.unassignedShots ?? [])].filter(ref => ref.sceneAssignmentId === sceneId);
+    for (const ref of linked) {
+      for (const day of data.days) day.shots = (day.shots ?? []).filter(row => row.shotId !== ref.shotId);
+      data.unassignedShots = (data.unassignedShots ?? []).filter(row => row.shotId !== ref.shotId);
+      target.shots = [...(target.shots ?? []),ref];
+    }
+    for (const shot of sources.filter(shot => shot.sceneId === sceneId)) {
+      if (data.days.some(day => day.shots?.some(ref => ref.shotId === shot.shotId))) continue;
+      const saved = data.unassignedShots?.find(ref => ref.shotId === shot.shotId);
+      target.shots = [...(target.shots ?? []),{...(saved ?? shotReference(shot)),sceneAssignmentId:sceneId}];
+      data.unassignedShots = (data.unassignedShots ?? []).filter(ref => ref.shotId !== shot.shotId);
+    }
+  }
+  return data;
+}
 export function moveScheduledShot(data: ProductionData, shotId: string, dayId: string): ProductionData {
   if (!data.days.some(day => day.id === dayId)) return data;
   const from = data.days.find(day => day.shots?.some(ref => ref.shotId === shotId));
   const ref = from?.shots?.find(ref => ref.shotId === shotId);
   if (!from || !ref || from.id === dayId) return data;
   return { ...data, days: data.days.map(day => day.id === from.id ? { ...day, shots: (day.shots ?? []).filter(ref => ref.shotId !== shotId) }
-    : day.id === dayId ? { ...day, shots: [...(day.shots ?? []), ref] } : day) };
+    : day.id === dayId ? { ...day, shots: [...(day.shots ?? []), { ...ref, sceneAssignmentId: undefined }] } : day) };
 }
 export function removeScheduledShot(data: ProductionData, shotId: string): ProductionData {
-  return { ...data, days: data.days.map(day => ({ ...day, shots: (day.shots ?? []).filter(ref => ref.shotId !== shotId) })) };
+  const ref = data.days.flatMap(day => day.shots ?? []).find(row => row.shotId === shotId);
+  if (!ref) return data;
+  return { ...data, unassignedShots: [...(data.unassignedShots ?? []).filter(row => row.shotId !== shotId), {...ref,sceneAssignmentId:undefined}], days: data.days.map(day => ({ ...day, shots: (day.shots ?? []).filter(row => row.shotId !== shotId) })) };
 }
 export function assignProductionShot(project: Project, shotId: string, dayId: string): ProductionData {
   const data = initializeProductionEquipment(project.production ?? emptyProduction());
@@ -233,7 +272,7 @@ export function assignProductionShot(project: Project, shotId: string, dayId: st
   if (assigned) return moveScheduledShot(data, shotId, dayId);
   const shot = productionShots(project).find(shot => shot.shotId === shotId);
   if (!shot || !data.days.some(day => day.id === dayId)) return data;
-  return { ...data, days: data.days.map(day => day.id === dayId ? { ...day, shots: [...(day.shots ?? []), shotReference(shot)] } : day) };
+  return { ...data, unassignedShots: (data.unassignedShots ?? []).filter(ref => ref.shotId !== shotId), days: data.days.map(day => day.id === dayId ? { ...day, shots: [...(day.shots ?? []), {...(data.unassignedShots?.find(ref => ref.shotId === shotId) ?? shotReference(shot)),sceneAssignmentId:undefined}] } : day) };
 }
 /** Explicitly add only unassigned director shots, keeping every manual date, time and assignment. */
 export function synchronizeProductionShots(project: Project): ProductionData {
@@ -242,7 +281,13 @@ export function synchronizeProductionShots(project: Project): ProductionData {
   const assigned = new Set(data.days.flatMap(day => (day.shots ?? []).map(ref => ref.shotId)));
   const missing = shots.filter(shot => !assigned.has(shot.shotId));
   if (missing.length && !data.days.length) data.days.push(createShootDay());
-  if (missing.length) data.days[data.days.length - 1].shots!.push(...missing.map(shotReference));
+  for (const shot of missing) {
+    const sceneDay = data.days.find(day => day.scenes.some(ref => ref.blockId === shot.sceneId));
+    const target = sceneDay ?? data.days[data.days.length - 1];
+    const ref = data.unassignedShots?.find(ref => ref.shotId === shot.shotId) ?? shotReference(shot);
+    target.shots!.push(sceneDay ? {...ref,sceneAssignmentId:shot.sceneId!} : ref);
+  }
+  data.unassignedShots = (data.unassignedShots ?? []).filter(ref => !missing.some(shot => shot.shotId === ref.shotId));
   const represented = new Set(data.roster.map(member => characterKey(member.character)));
   for (const character of new Set(shots.flatMap(shot => shot.characters))) {
     if (!represented.has(character)) {
@@ -259,9 +304,10 @@ export function synchronizeProduction(project: Project): ProductionData {
   const assigned = new Set(data.days.flatMap(day => day.scenes.map(scene => scene.blockId)));
   const missing = scenes.filter(scene => !assigned.has(scene.blockId));
   if (missing.length && !data.days.length) data.days.push(createShootDay());
-  if (missing.length) data.days[data.days.length - 1].scenes.push(...missing.map(scene => ({
+  if (missing.length) data.days[data.days.length - 1].scenes.push(...missing.map(scene => data.unassignedScenes?.find(ref => ref.blockId === scene.blockId) ?? ({
     blockId: scene.blockId, sourceTitle: scene.title, sourceSignature: scene.signature, start: '', end: '', notes: '',
   })));
+  data.unassignedScenes = (data.unassignedScenes ?? []).filter(ref => !missing.some(scene => scene.blockId === ref.blockId));
   const cast = new Set(data.roster.map(member => characterKey(member.character)));
   for (const name of new Set(scenes.flatMap(scene => scene.characters))) {
     if (!cast.has(name)) {
@@ -269,7 +315,7 @@ export function synchronizeProduction(project: Project): ProductionData {
       cast.add(name);
     }
   }
-  return data;
+  return synchronizeProductionShots({...project,production:applySceneShotAssignments(project,data)});
 }
 function castForScene(scene: ProductionScene, data: ProductionData): CastMember[] {
   const ref = data.sceneResources?.find(ref => ref.sceneId === scene.blockId);
@@ -465,7 +511,9 @@ export function validateProduction(value: unknown): ProductionData {
     throw new Error('В смете и фактических расходах повторяются идентификаторы записей.');
   const ids = new Set<string>();
   const shotIds = new Set<string>();
-  const validDays = days.every(day => record(day) && strings(day, ['id', 'date', 'start', 'end', 'location', 'address', 'notes', 'callNotes']) && validCustomValues(day.customValues)
+  if ((value.unassignedScenes !== undefined && !Array.isArray(value.unassignedScenes)) || (value.unassignedShots !== undefined && !Array.isArray(value.unassignedShots))) throw new Error('Повреждены неназначенные сцены или кадры.');
+  const backlogDay: ShootDay = { id: 'backlog', date: '', start: '', end: '', location: '', address: '', notes: '', callNotes: '', callOverrides: {}, scenes: (value.unassignedScenes ?? []) as ScheduledScene[], shots: (value.unassignedShots ?? []) as ScheduledShot[] };
+  const validDays = [...days,backlogDay].every(day => record(day) && strings(day, ['id', 'date', 'start', 'end', 'location', 'address', 'notes', 'callNotes']) && validCustomValues(day.customValues)
     && (day.crewCall === undefined || (typeof day.crewCall === 'string' && (day.crewCall === '' || clockMinutes(day.crewCall) !== null)))
     && Array.isArray(day.scenes) && day.scenes.every(ref => {
       if (!record(ref) || !validCustomValues(ref.customValues) || !strings(ref, ['blockId', 'sourceTitle', 'sourceSignature', 'start', 'end', 'notes']) || ids.has(ref.blockId as string)) return false;
@@ -481,7 +529,7 @@ export function validateProduction(value: unknown): ProductionData {
       && day.locationRentals.every(ref => record(ref) && typeof ref.locationId === 'string' && !!ref.locationId && amount(ref.quantity))
       && new Set(day.locationRentals.map(ref => ref.locationId)).size === day.locationRentals.length))
     && (day.shots === undefined || (Array.isArray(day.shots) && day.shots.every(ref => {
-      if (!record(ref) || !validCustomValues(ref.customValues) || !strings(ref, ['shotId', 'sourceDescription', 'sourceSignature', 'start', 'end', 'notes'])
+      if (!record(ref) || (ref.sceneAssignmentId !== undefined && (typeof ref.sceneAssignmentId !== 'string' || !ref.sceneAssignmentId)) || !validCustomValues(ref.customValues) || !strings(ref, ['shotId', 'sourceDescription', 'sourceSignature', 'start', 'end', 'notes'])
         || !ref.shotId || shotIds.has(ref.shotId as string)) return false;
       if (ref.timing !== undefined && (!record(ref.timing) || !amount(ref.timing.makeupMinutes) || !Number.isInteger(ref.timing.makeupMinutes) || Number(ref.timing.makeupMinutes) > 1439 || !amount(ref.timing.setupMinutes) || !Number.isInteger(ref.timing.setupMinutes) || Number(ref.timing.setupMinutes) > 1439 || typeof ref.timing.motor !== 'string' || (ref.timing.motor !== '' && clockMinutes(ref.timing.motor) === null))) return false;
       shotIds.add(ref.shotId as string); return true;
@@ -502,12 +550,12 @@ export function validateProduction(value: unknown): ProductionData {
 export interface ProductionSection extends ReportSection {}
 export interface ProductionReport { title: string; subtitle: string; sections: ProductionSection[] }
 const currency = (value: number) => `${value.toLocaleString('ru-RU')} ₽`;
-export function productionReport(project: Project, mode: 'schedule' | 'calls', dayId?: string): ProductionReport {
+export function productionReport(project: Project, mode: 'schedule' | 'calls', dayId?: string, onlySelectedDay = false): ProductionReport {
   const data = project.production ?? emptyProduction();
   const scenes = productionScenes(project);
   const shots = productionShots(project);
   const financials = mode === 'schedule' ? getBudgetSummary(project) : undefined;
-  const days = mode === 'calls' ? data.days.filter(day => day.id === dayId) : data.days;
+  const days = mode === 'calls' || onlySelectedDay ? data.days.filter(day => day.id === dayId) : data.days;
   if (!days.length) throw new Error('Добавьте съёмочный день для экспорта.');
   const sections: ProductionSection[] = [];
   days.forEach(day => {
@@ -617,7 +665,7 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       if (section.heading === 'Фактические расходы смены') (data.actualExpenses ?? []).filter(item => item.dayId === day.id).forEach((item,index) => add(index+1,3,`budget:${item.id}:notes`,item.notes));
     }
   });
-  if (mode === 'schedule') {
+  if (mode === 'schedule' && !onlySelectedDay) {
     const selectedCast = [...new Map(data.days.flatMap(day => castForDay(day, data, scenes)).map(member => [member.id, member] as const)).values()];
     const selectedCrew = [...new Map(data.days.flatMap(day => crewForDay(day, data, scenes)).map(member => [member.id, member] as const)).values()];
     sections.push({ heading: 'Выбранные актёры и ставки', rows: [['Персонаж', 'Актёр', '₽ / смена'],
@@ -648,8 +696,21 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       ['Основа расчёта', 'Назначения актёров и группы объединяются без повторов внутри смены. У наследуемого оборудования и аренды берётся максимальное количество по сценам. Явные назначения смены имеют приоритет. Дополнительные проектные статьи учитываются один раз. Оплата отмечается вручную.']] });
     if (financials!.warnings.length) sections.push({ heading: 'Требует уточнения', rows: financials!.warnings.map(message => [message]) });
   }
+  // Only fixed schema indices are numeric; custom fields always remain text.
+  const numericColumns: Record<string, number[]> = {
+    'Кадры смены': [4], 'Арендованные локации': mode === 'calls' ? [] : [1, 2, 3],
+    'Оборудование': [1], 'Оборудование смены': [1, 2, 3], 'Группа смены': [2],
+    'Дополнительные статьи смены': [1, 2], 'Дополнительные статьи проекта без смены': [1, 2],
+    'Выбранные актёры и ставки': [2], 'Съёмочная группа и ставки': [2],
+  };
+  const numericRows: Record<string, number[]> = {
+    'Обед · перерыв для группы': [2], 'Хронометраж выбранных кадров': [0],
+    'Расчёт смены': [0, 1, 2, 3, 4, 5], 'План и факт смены': [0, 1, 2, 3, 4],
+    'Бюджет КПП': [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  };
   return { title: mode === 'calls' ? 'Вызывной лист' : 'Календарно-постановочный план', subtitle: project.title,
     sections: sections.map(section => ({ ...section,
+      numericColumns: numericColumns[section.heading], numericRows: numericRows[section.heading],
       header: section.header ?? (section.rows[0]?.length > 2 || ['Арендованные локации', 'Оборудование'].includes(section.heading)),
       kind: section.kind ?? (section.heading.includes('уточнения') ? 'warning' : section.heading.startsWith('День ') ? 'day' : undefined),
     })) };

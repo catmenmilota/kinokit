@@ -1,3 +1,4 @@
+import ReorderableTable from './ReorderableTable';
 import { useEffect, useState, type FormEvent } from 'react';
 import { notifyAccountChange, type Account } from './account';
 import { fetchAdminAccounts, fetchAdminStats, formatBytes, updateAdminAccount, type AdminAccount, type AdminStats } from './admin';
@@ -69,7 +70,7 @@ export default function AdminPanel({ currentId }: { currentId: string }) {
         <article><span>Запросы / ошибки</span><strong>{stats.traffic.requests.toLocaleString('ru-RU')} / {stats.traffic.errors.toLocaleString('ru-RU')}</strong><small>Работает {Math.floor(stats.uptimeSeconds / 3600)} ч {Math.floor(stats.uptimeSeconds % 3600 / 60)} мин · Обновлено {updated}</small></article>
       </div>
       <p className="admin-note">Посещения учитываются при открытии интерфейса с момента установки этого обновления. Уникальные посетители и сессии не отслеживаются. Дни считаются по UTC. Память и свободный диск относятся к среде, где работает сервер; в Docker это может отличаться от лимитов контейнера.</p>
-      <details className="admin-traffic"><summary>Посещения по дням · последние 90 дней</summary><div className="admin-table-scroll"><table><thead><tr><th>Дата (UTC)</th><th>Открытия</th><th>Запросы</th><th>Ошибки</th></tr></thead><tbody>{stats.traffic.days.map(day => <tr key={day.date}><td>{day.date}</td><td>{day.pageViews}</td><td>{day.requests}</td><td>{day.errors}</td></tr>)}</tbody></table></div>{!stats.traffic.days.length && <p className="admin-note">Пока нет данных.</p>}</details>
+      <details className="admin-traffic"><summary>Посещения по дням · последние 90 дней</summary><div className="admin-table-scroll"><ReorderableTable tableId="adminpanel-0"><thead><tr><th>Дата (UTC)</th><th>Открытия</th><th>Запросы</th><th>Ошибки</th></tr></thead><tbody>{stats.traffic.days.map(day => <tr key={day.date}><td>{day.date}</td><td>{day.pageViews}</td><td>{day.requests}</td><td>{day.errors}</td></tr>)}</tbody></ReorderableTable></div>{!stats.traffic.days.length && <p className="admin-note">Пока нет данных.</p>}</details>
     </>}
     <h4>Аккаунты и лимиты</h4>
     {accounts.map(account => <AccountEditor key={account.id} account={account} currentId={currentId} onSaved={() => setRevision(value => value + 1)}/>)}

@@ -42,22 +42,31 @@ export async function exportBudgetDocx(project: Project): Promise<void> {
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
     footers: { default: reportDocxFooter(project.title) }, children: [
     ...reportDocxTitle('Смета и фактические расходы', project.title),
-    ...styledSections(project).flatMap(reportDocxSection),
+    ...budgetReportSections(project).flatMap(reportDocxSection),
   ] }] });
   download(await Packer.toBlob(document), `${filename(project.title)}.docx`);
 }
-function styledSections(project: Project): ReportSection[] {
+export function budgetReportSections(project: Project): ReportSection[] {
   return sections(project).map(section => {
-    const report:ReportSection = { heading:section.title, rows:section.rows, header:section.title !== 'Основа расчёта', kind:section.title === 'Итоги проекта' ? 'summary' : undefined };
+    const numericColumns: Record<string, number[]> = {
+      'Итоги проекта': [1], 'По категориям': [1, 2, 3, 4, 5], 'По сменам': [1, 2, 3, 4, 5],
+      'Дополнительные статьи сметы': [3, 4, 5], 'Фактические расходы': [4],
+    };
+    const report:ReportSection = { heading:section.title, rows:section.rows, header:section.title !== 'Основа расчёта', numericColumns:numericColumns[section.title], kind:section.title === 'Итоги проекта' ? 'summary' : undefined };
     const items = section.title === 'Дополнительные статьи сметы' ? project.production?.budgetItems : section.title === 'Фактические расходы' ? project.production?.actualExpenses : undefined;
     items?.forEach((item,index) => { const key=`budget:${item.id}:notes`; if(project.textFormats?.[key]) { report.formats ??= {}; report.formats[index+1] = {6:fieldTextRuns(project,key,item.notes)}; } });
     return report;
   });
 }
 export function printBudget(project: Project): void {
-  const data = styledSections(project);
+  const data = budgetReportSections(project);
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати сметы.');
   popup.document.write(reportHtml('Смета и фактические расходы', project.title, data, true));
   popup.document.close(); popup.focus();
+}
+
+export async function exportBudgetXlsx(project: Project): Promise<void> {
+  const { downloadXlsx, reportXlsxSheets } = await import('./xlsx');
+  await downloadXlsx(`${project.title} — смета`, reportXlsxSheets(budgetReportSections(project)));
 }

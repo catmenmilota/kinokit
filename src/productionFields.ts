@@ -8,7 +8,9 @@ export function addProductionField(data: ProductionData, name: string, target: P
 }
 export function removeProductionField(data: ProductionData, id: string): ProductionData {
   const without = (values?: Record<string, string>) => values && Object.fromEntries(Object.entries(values).filter(([key]) => key !== id));
-  return { ...data, customFields: (data.customFields ?? []).filter(field => field.id !== id), days: data.days.map(day => ({ ...day,
+  return { ...data, customFields: (data.customFields ?? []).filter(field => field.id !== id),
+    unassignedScenes:data.unassignedScenes?.map(row=>({...row,customValues:without(row.customValues)})),
+    unassignedShots:data.unassignedShots?.map(row=>({...row,customValues:without(row.customValues)})), days: data.days.map(day => ({ ...day,
     customValues: without(day.customValues), scenes: day.scenes.map(row => ({ ...row, customValues: without(row.customValues) })),
     shots: day.shots?.map(row => ({ ...row, customValues: without(row.customValues) })),
   })) };

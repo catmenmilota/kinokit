@@ -44,8 +44,19 @@ function validateProject(project) {
   if (production?.days !== undefined && (!Array.isArray(production.days) || !production.days.every(day => object(day) && validValues(day.customValues)
     && (day.crewCall === undefined || validTime(day.crewCall))
     && (day.scenes === undefined || (Array.isArray(day.scenes) && day.scenes.every(row => object(row) && validValues(row.customValues))))
-    && (day.shots === undefined || (Array.isArray(day.shots) && day.shots.every(row => object(row) && validValues(row.customValues)
+    && (day.shots === undefined || (Array.isArray(day.shots) && day.shots.every(row => object(row) && (row.sceneAssignmentId === undefined || (typeof row.sceneAssignmentId === 'string' && !!row.sceneAssignmentId)) && validValues(row.customValues)
       && (row.timing === undefined || (object(row.timing) && validDuration(row.timing.makeupMinutes) && validDuration(row.timing.setupMinutes) && validTime(row.timing.motor))))))))) throw problem(400, 'Некорректные поля или время съёмочного плана.');
+  for (const [key, idKey, sourceKey] of [['unassignedScenes','blockId','sourceTitle'],['unassignedShots','shotId','sourceDescription']]) {
+    const pending = production?.[key];
+    if (pending === undefined) continue;
+    const assigned = new Set((production?.days || []).flatMap(day => (day[idKey === 'blockId' ? 'scenes' : 'shots'] || []).map(row => row[idKey])));
+    if (!Array.isArray(pending) || pending.length > 100000 || !pending.every(row => {
+      if (!object(row) || ![idKey,sourceKey,'sourceSignature','start','end','notes'].every(field => typeof row[field] === 'string') || !row[idKey] || assigned.has(row[idKey]) || !validValues(row.customValues)) return false;
+      if (row.sceneAssignmentId !== undefined && (typeof row.sceneAssignmentId !== 'string' || !row.sceneAssignmentId)) return false;
+      if (row.timing !== undefined && (!object(row.timing) || !validDuration(row.timing.makeupMinutes) || !validDuration(row.timing.setupMinutes) || !validTime(row.timing.motor))) return false;
+      assigned.add(row[idKey]); return true;
+    })) throw problem(400, 'Некорректные неназначенные сцены или кадры КПП.');
+  }
   const bookings = project?.production?.resourceBookings;
   if (bookings !== undefined) {
     const ids = new Set();

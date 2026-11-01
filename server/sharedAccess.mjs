@@ -62,7 +62,7 @@ export function projectForAccess(project, scopes) {
     const personnel = has('production') || has('schedule');
     const rates = row => has('budget') ? row : { ...row, rate: 0 };
     result.production = {
-      ...(has('schedule') ? { customFields: structuredClone(source.customFields || []) } : {}),
+      ...(has('schedule') ? { customFields: structuredClone(source.customFields || []), unassignedScenes: structuredClone(source.unassignedScenes || []), unassignedShots: structuredClone(source.unassignedShots || []) } : {}),
       days: has('schedule') ? structuredClone(source.days) : has('budget') ? source.days.map(day => ({
         ...pick(day, ['id', 'date', 'start', 'end', 'equipment', 'equipmentMode', 'locationRentals', 'locationRentalsMode', 'lunch']),
         location: '', address: '', notes: '', callOverrides: {}, callNotes: '',

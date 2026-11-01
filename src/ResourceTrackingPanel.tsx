@@ -1,4 +1,4 @@
-import { exportResourceTrackingCsv, exportResourceTrackingDocx, printResourceTracking } from './resourceTrackingExport';
+import { exportResourceTrackingCsv, exportResourceTrackingDocx, exportResourceTrackingXlsx, printResourceTracking } from './resourceTrackingExport';
 import { useState } from 'react';
 import type { Project } from './domain';
 import { emptyProduction, initializeProductionEquipment, equipmentForDay, locationsForDay, productionScenes } from './production';
@@ -11,6 +11,7 @@ export default function ResourceTrackingPanel({ project, onChange, onCatalog, on
   const data = initializeProductionEquipment(project.production ?? emptyProduction());
   const bookings = data.resourceBookings ?? [];
   const [query, setQuery] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
   const [filter, setFilter] = useState('all');
   const [type, setType] = useState<ResourceBooking['resourceType']>('equipment');
   const [resourceId, setResourceId] = useState('');
@@ -31,11 +32,11 @@ export default function ResourceTrackingPanel({ project, onChange, onCatalog, on
     onChange({ ...project, production: { ...next, resourceBookings: [...bookings, row] }, updatedAt: new Date().toISOString() });
     setNewName(''); setNotice('Запись добавлена. Укажите срок, поставщика и место получения.');
   };
-  const exportDocument = async (format: 'csv'|'docx'|'pdf') => { try { if (format === 'csv') exportResourceTrackingCsv(project); else if (format === 'docx') await exportResourceTrackingDocx(project); else printResourceTracking(project); setNotice('Выгружен полный журнал, независимо от фильтра.'); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } };
+  const exportDocument = async (format: 'csv'|'docx'|'pdf'|'xlsx') => { if(exportBusy)return; setExportBusy(true); try { if (format === 'xlsx') await exportResourceTrackingXlsx(project); else if (format === 'csv') exportResourceTrackingCsv(project); else if (format === 'docx') await exportResourceTrackingDocx(project); else printResourceTracking(project); setNotice('Выгружен полный журнал, независимо от фильтра.'); } catch (error) { setNotice(error instanceof Error ? error.message : String(error)); } finally { setExportBusy(false); } };
   const scenes = productionScenes(project);
   const visible = bookings.filter(row => (filter === 'all' || (filter === 'overdue' ? overdue(row) : row.status === filter)) && [name(row), row.supplier, row.responsible, row.currentLocation].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <div className="resource-tracking-panel">
-    <section className="resource-intro"><div><h2>Что взяли, где находится и когда вернуть</h2><p>Одна запись связана с общим каталогом. Её период автоматически добавляет ресурс в смены, вызывные, смету и статистику.</p></div><div className="resource-actions"><button className="outline-button" disabled={!bookings.length} onClick={()=>void exportDocument('csv')}>CSV</button><button className="outline-button" disabled={!bookings.length} onClick={()=>void exportDocument('docx')}>Word</button><button className="outline-button" disabled={!bookings.length} onClick={()=>void exportDocument('pdf')}>PDF / печать</button><button className="outline-button" onClick={onCatalog}>Открыть каталог</button><button className="outline-button" onClick={onSchedule}>Перейти к сменам</button></div></section>
+    <section className="resource-intro"><div><h2>Что взяли, где находится и когда вернуть</h2><p>Одна запись связана с общим каталогом. Её период автоматически добавляет ресурс в смены, вызывные, смету и статистику.</p></div><div className="resource-actions"><button className="outline-button" disabled={exportBusy||!bookings.length} onClick={()=>void exportDocument('xlsx')}>Excel</button><button className="outline-button" disabled={exportBusy||!bookings.length} onClick={()=>void exportDocument('csv')}>CSV</button><button className="outline-button" disabled={exportBusy||!bookings.length} onClick={()=>void exportDocument('docx')}>Word</button><button className="outline-button" disabled={exportBusy||!bookings.length} onClick={()=>void exportDocument('pdf')}>PDF / печать</button><button className="outline-button" onClick={onCatalog}>Открыть каталог</button><button className="outline-button" onClick={onSchedule}>Перейти к сменам</button></div></section>
     <div className="resource-summary"><span>Всего записей <b>{bookings.length}</b></span><span>На руках <b>{bookings.filter(row => row.status === 'received').length}</b></span><span>Пора вернуть <b>{bookings.filter(overdue).length}</b></span></div>
     <section className="resource-card"><h3>Добавить технику или аренду</h3><div className="resource-fields">
       <label>Тип<select value={type} onChange={event => { setType(event.target.value as typeof type); setResourceId(''); }}><option value="equipment">Техника</option><option value="location">Площадка</option></select></label>

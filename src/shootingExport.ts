@@ -1,7 +1,7 @@
 import { Document, Packer, PageOrientation } from 'docx';
 import type { Project } from './domain';
 import { productionScenes, productionShots } from './production';
-import { TAKE_STATUS_LABELS, type ShootingTake } from './shooting';
+import { getShootingProgress, shootingDate, TAKE_STATUS_LABELS, type ShootingTake } from './shooting';
 import { reportDocxFooter, reportDocxSection, reportDocxTitle, reportHtml, type ReportSection } from './reportDesign';
 import { fieldTextRuns } from './richTextModel';
 
@@ -47,4 +47,40 @@ export async function exportMontageDocx(project: Project, takes: ShootingTake[])
 export function printMontage(project: Project, takes: ShootingTake[]) {
   const popup = window.open('','_blank'); if (!popup) throw new Error('Разрешите всплывающее окно для печати.');
   popup.document.write(reportHtml('Монтажный лист',project.title,sections(project,takes),true)); popup.document.close(); popup.focus();
+}
+
+export function montageReportSections(project: Project, takes: ShootingTake[]): ReportSection[] {
+  return [{ heading: 'Монтажные листы', header: true, numericColumns: [9], rows: [headers, ...montageRows(project, takes)] }];
+}
+
+export async function exportMontageXlsx(project: Project, takes: ShootingTake[]): Promise<void> {
+  const { downloadXlsx, reportXlsxSheets } = await import('./xlsx');
+  const rows = montageRows(project, takes);
+  await downloadXlsx(`${project.title} — монтажный лист`, reportXlsxSheets([{ heading: 'Монтажные листы', header: true, numericColumns: [9], rows: [headers, ...rows] }]));
+}
+
+export function progressXlsxSheets(project: Project, asOfDate = shootingDate()): import('./xlsx').XlsxSheet[] {
+  const progress = getShootingProgress(project, asOfDate);
+  const metrics: [string, number][] = [
+    ['Кадров в КПП', progress.planned], ['Принято всего', progress.totalCompleted], ['Ожидалось к дате', progress.expected],
+    ['Принято из ожидаемых', progress.completedExpected], ['Отставание', progress.behind], ['Опережение', progress.ahead],
+    ['Баланс КПП', progress.ahead - progress.behind], ['Принято вне КПП', progress.unscheduledCompleted],
+    ['Дублей до выбранной даты', progress.totalTakes], ['Принятых дублей', progress.goodTakes], ['Без оценки', progress.unreviewedTakes],
+    ['Забракованных дублей', progress.rejectedTakes], ['Пригодных дублей', progress.usableTakes], ['Записанный хрон, сек.', progress.recordedSeconds],
+    ['Ссылок на удалённые кадры', progress.missingShotRefs], ['Сцен без кадров', progress.untrackedScenePlans],
+  ];
+  const shots = productionShots(project);
+  return [
+    { name: 'План и факт — итоги', headerRow: 2, rows: [[`План и факт на ${asOfDate}`], ['Кадр закрывается принятым дублем. Это сравнение КПП, а не учёт фактически отработанных часов.'], ['Показатель', 'Значение'], ...metrics] },
+    { name: 'План и факт — смены', headerRow: 2, rows: [[`Состояние на ${asOfDate}`], [], ['Смена', 'Дата', 'Локация', 'План кадров', 'Принято к дате', 'Отставание', 'Зачётно в смену', 'Из других смен / вне плана', 'Сцен без кадров'],
+      ...progress.days.map((day,index) => [index+1, day.date, project.production?.days.find(row => row.id === day.dayId)?.location ?? '', day.planned, day.completed, day.behind, day.actual, day.ahead, day.untrackedScenes])] },
+    { name: 'План и факт — кадры', headerRow: 2, rows: [[`Состояние на ${asOfDate}`], [], ['Состояние', 'Номер кадра', 'Сцена', 'Описание'],
+      ...[...progress.completedShotIds.map(id => ({ id, label: 'Принят' })), ...progress.overdueShotIds.map(id => ({ id, label: 'Остался по КПП' }))].map(({ id, label }) => {
+        const shot = shots.find(row => row.shotId === id); return [label, shot ? String(shot.number) : 'Удалённый кадр', shot?.sceneTitle ?? '', shot?.description ?? ''];
+      })] },
+  ];
+}
+export async function exportProgressXlsx(project: Project, asOfDate = shootingDate()): Promise<void> {
+  const { downloadXlsx } = await import('./xlsx');
+  await downloadXlsx(`${project.title} — план и факт на ${asOfDate}`, progressXlsxSheets(project, asOfDate));
 }

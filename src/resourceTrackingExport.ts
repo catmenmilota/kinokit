@@ -27,11 +27,11 @@ function rowValues(booking: ResourceBooking, number: number, name: string, shift
     booking.returnedDate, bookingStatus[booking.status], booking.notes, shifts.join('\n'), catalogStatus];
 }
 
-function sections(project: Project): ReportSection[] {
+export function resourceTrackingReportSections(project: Project): ReportSection[] {
   const all = entries(project);
   const rows = all.map(({ booking, number, name, missing }) => [String(number), `${name}${missing ? '\nНет в каталоге' : ''}`,
     String(booking.quantity), `${dateLabel(booking.startDate)} → ${dateLabel(booking.endDate)}`, bookingStatus[booking.status], booking.responsible]);
-  const result: ReportSection[] = [{ heading: `Все записи · ${all.length}`, header: true, columnWidths: [5, 28, 9, 24, 16, 18],
+  const result: ReportSection[] = [{ heading: `Все записи · ${all.length}`, header: true, numericColumns: [2], columnWidths: [5, 28, 9, 24, 16, 18],
     rows: [['№', 'Техника / площадка', 'Кол-во', 'Период включительно', 'Статус', 'Ответственный'], ...rows] }];
   if (!all.length) result.push({ heading: 'Журнал пуст', rows: [['В проекте пока нет записей техники и аренды.']] });
   for (const { booking, number, name, shifts, catalogStatus, missing } of all) {
@@ -70,35 +70,35 @@ export function exportResourceTrackingCsv(project: Project): void {
 export async function exportResourceTrackingDocx(project: Project): Promise<void> {
   const document = new Document({ creator: 'КИНОКИТ', title: `${project.title} — ${title}`, styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
-      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(title, project.title), ...sections(project).flatMap(reportDocxSection)] }] });
+      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(title, project.title), ...resourceTrackingReportSections(project).flatMap(reportDocxSection)] }] });
   download(project, await Packer.toBlob(document), 'docx');
 }
 
 export function printResourceTracking(project: Project): void {
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати журнала техники и аренды.');
-  popup.document.write(reportHtml(title, project.title, sections(project), true));
+  popup.document.write(reportHtml(title, project.title, resourceTrackingReportSections(project), true));
   popup.document.close(); popup.focus();
 }
 
 const catalogTitle = 'Каталоги команды и ресурсов';
 const rateLabel = (value: number) => value.toLocaleString('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 });
-function catalogSections(project: Project, includeIds = false): ReportSection[] {
+export function resourceCatalogReportSections(project: Project, includeIds = false): ReportSection[] {
   const data = project.production ?? emptyProduction();
   const sections: ReportSection[] = [
-    { heading: 'Актёры', header: true, rows: [['Персонаж', 'Актёр', 'Контакт', 'Вызов по умолчанию', 'Ставка за смену', ...(includeIds ? ['ID'] : [])],
+    { heading: 'Актёры', header: true, numericColumns: [4], rows: [['Персонаж', 'Актёр', 'Контакт', 'Вызов по умолчанию', 'Ставка за смену', ...(includeIds ? ['ID'] : [])],
       ...data.roster.map(row => [row.character, row.actor, row.contact, row.call, rateLabel(row.rate), ...(includeIds ? [row.id] : [])])] },
-    { heading: 'Съёмочная группа', header: true, rows: [['Должность', 'Имя', 'Контакт', 'Вызов по умолчанию', 'Ставка за смену', ...(includeIds ? ['ID'] : [])],
+    { heading: 'Съёмочная группа', header: true, numericColumns: [4], rows: [['Должность', 'Имя', 'Контакт', 'Вызов по умолчанию', 'Ставка за смену', ...(includeIds ? ['ID'] : [])],
       ...data.crew.map(row => [row.role, row.name, row.contact, row.call, rateLabel(row.rate), ...(includeIds ? [row.id] : [])])] },
-    { heading: 'Техника', header: true, rows: [['Название', 'Количество в каталоге', 'Ставка за единицу / смену', ...(includeIds ? ['ID'] : [])],
+    { heading: 'Техника', header: true, numericColumns: [1, 2], rows: [['Название', 'Количество в каталоге', 'Ставка за единицу / смену', ...(includeIds ? ['ID'] : [])],
       ...data.equipment.map(row => [row.name, String(row.quantity), rateLabel(row.rate), ...(includeIds ? [row.id] : [])])] },
-    { heading: 'Локации', header: true, rows: [['Название', 'Адрес', 'Ставка за единицу / смену', ...(includeIds ? ['ID'] : [])],
+    { heading: 'Локации', header: true, numericColumns: [2], rows: [['Название', 'Адрес', 'Ставка за единицу / смену', ...(includeIds ? ['ID'] : [])],
       ...(data.locations ?? []).map(row => [row.name, row.address, rateLabel(row.rate), ...(includeIds ? [row.id] : [])])] },
   ];
   const scenes = productionScenes(project);
   const sceneIds = [...new Set([...scenes.map(scene => scene.blockId), ...(data.sceneResources ?? []).map(row => row.sceneId)])];
   const named = (name: string, id: string) => `${name || 'Без названия'}${includeIds ? ` [${id}]` : ''}`;
-  const missing = (id: string) => `Нет в каталоге [${id}]`;
+  const missing = (id: string) => includeIds ? `Нет в каталоге [${id}]` : 'Нет в каталоге';
   for (const sceneId of sceneIds) {
     const scene = scenes.find(row => row.blockId === sceneId);
     const assigned = resourcesForScene(project, sceneId);
@@ -124,9 +124,9 @@ function catalogSections(project: Project, includeIds = false): ReportSection[] 
       const item = (data.locations ?? []).find(row => row.id === ref.locationId);
       return `${item ? named(item.name, item.id) : missing(ref.locationId)} × ${ref.quantity}`;
     });
-    sections.push({ heading: scene ? `Назначения · сцена ${scene.number}: ${scene.title}` : `Назначения · удалённая сцена [${sceneId}]`,
+    sections.push({ heading: scene ? `Назначения · сцена ${scene.number}: ${scene.title}` : (includeIds ? `Назначения · удалённая сцена [${sceneId}]` : 'Назначения · удалённая сцена'),
       columnWidths: [25, 75], rows: [
-        ['Сцена', scene ? `${scene.number}. ${scene.title}${includeIds ? ` [${sceneId}]` : ''}` : `Сцена отсутствует [${sceneId}]`],
+        ['Сцена', scene ? `${scene.number}. ${scene.title}${includeIds ? ` [${sceneId}]` : ''}` : (includeIds ? `Сцена отсутствует [${sceneId}]` : 'Удалённая сцена')],
         ['Актёры', cast.join('\n') || 'Не назначены'], ['Съёмочная группа', crew.join('\n') || 'Не назначена'],
         ['Техника', equipment.join('\n') || 'Не назначена'], ['Локации', locations.join('\n') || 'Не назначены'],
         ['Замечания', assigned.warnings.join('\n') || 'Нет'],
@@ -142,20 +142,30 @@ function catalogSections(project: Project, includeIds = false): ReportSection[] 
 
 export function exportResourceCatalogCsv(project: Project): void {
   const cell = (value: string) => `"${(/^\s*[=+@-]/.test(value) ? `'${value}` : value).replace(/"/g, '""')}"`;
-  const rows = [[catalogTitle, project.title], ...catalogSections(project, true).flatMap(section => [[], [section.heading], ...section.rows])];
+  const rows = [[catalogTitle, project.title], ...resourceCatalogReportSections(project, true).flatMap(section => [[], [section.heading], ...section.rows])];
   download(project, new Blob(['\uFEFF', rows.map(row => row.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }), 'csv', 'каталоги и назначения');
 }
 
 export async function exportResourceCatalogDocx(project: Project): Promise<void> {
   const document = new Document({ creator: 'КИНОКИТ', title: `${project.title} — ${catalogTitle}`, styles: { default: { document: { run: { font: 'Arial', size: 19 } } } },
     sections: [{ properties: { page: { size: { width: 16838, height: 11906, orientation: PageOrientation.LANDSCAPE }, margin: { top: 850, bottom: 850, left: 850, right: 850 } } },
-      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(catalogTitle, project.title), ...catalogSections(project).flatMap(reportDocxSection)] }] });
+      footers: { default: reportDocxFooter(project.title) }, children: [...reportDocxTitle(catalogTitle, project.title), ...resourceCatalogReportSections(project).flatMap(reportDocxSection)] }] });
   download(project, await Packer.toBlob(document), 'docx', 'каталоги и назначения');
 }
 
 export function printResourceCatalog(project: Project): void {
   const popup = window.open('', '_blank', 'width=1100,height=800');
   if (!popup) throw new Error('Разрешите всплывающее окно для печати каталогов.');
-  popup.document.write(reportHtml(catalogTitle, project.title, catalogSections(project), true));
+  popup.document.write(reportHtml(catalogTitle, project.title, resourceCatalogReportSections(project), true));
   popup.document.close(); popup.focus();
+}
+
+export async function exportResourceTrackingXlsx(project: Project): Promise<void> {
+  const { downloadXlsx, reportXlsxSheets } = await import('./xlsx');
+  await downloadXlsx(`${project.title} — техника и аренда`, reportXlsxSheets(resourceTrackingReportSections(project)));
+}
+
+export async function exportResourceCatalogXlsx(project: Project): Promise<void> {
+  const { downloadXlsx, reportXlsxSheets } = await import('./xlsx');
+  await downloadXlsx(`${project.title} — каталоги`, reportXlsxSheets(resourceCatalogReportSections(project, false)));
 }

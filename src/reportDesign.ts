@@ -7,6 +7,10 @@ export interface ReportSection {
   rows: string[][];
   header?: boolean;
   columnWidths?: number[];
+  /** Zero-based schema-owned numeric columns for header tables. */
+  numericColumns?: number[];
+  /** Zero-based numeric value rows (column 1) for headerless records. */
+  numericRows?: number[];
   kind?: 'calls' | 'summary' | 'break' | 'warning' | 'day';
   formats?: Record<number, Record<number, ScriptRun[]>>;
 }
