@@ -1,6 +1,10 @@
 # Память проекта
 
-Актуализировано 14 октября 2026 года. Только устойчивые решения; ограничения автоматизированной работы — в [AGENTS.md](AGENTS.md).
+## 1 ноября 2026
+
+КПП: optional `ProductionData.customFields` (id/name/target day|scene|shot), `customValues` в смене/назначении; стабильные ID, перенос и синхронизация не пересоздают значения. `ScheduledShot.timing` хранит makeupMinutes/setupMinutes/motor; общее время вычисляется из start/end, изменение минут обновляет end. `ShootDay.crewCall` и общий `productionCallTime` связывают КПП, вызывные и экспорт; индивидуальный override приоритетнее группового вызова. Дополнения проходят клиентскую и серверную проверку, передаются только scope schedule. Rich-text normalization учитывает customValues. Director: отдельная верхняя синхронная полоса горизонтальной прокрутки и ширина таблицы по числу колонок. Только TypeScript и node --check, без тестов/браузера/билда; печать визуально не проверена. Подробности: docs/schedule-fields.md.
+
+Актуализировано 1 ноября 2026 года. Только устойчивые решения; ограничения автоматизированной работы — в [AGENTS.md](AGENTS.md).
 
 - Общая модель в `src/domain.ts`, стабильные ID. Не терять текст при переключении, конфликте, импорте и откате.
 - React, TypeScript, Vite, TipTap. Compose: Caddy + Node API, постоянный том `collaboration-data`.

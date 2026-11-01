@@ -34,6 +34,18 @@ function validateBlocks(blocks) {
 }
 
 function validateProject(project) {
+  const production = project?.production;
+  const validValues = values => values === undefined || (object(values) && Object.values(values).every(value => typeof value === 'string'));
+  const validTime = value => typeof value === 'string' && (value === '' || /^([01]\d|2[0-3]):[0-5]\d$/.test(value));
+  const validDuration = value => Number.isInteger(value) && value >= 0 && value <= 1439;
+  if (production?.customFields !== undefined && (!Array.isArray(production.customFields)
+    || !production.customFields.every(field => object(field) && typeof field.id === 'string' && field.id && typeof field.name === 'string' && ['day','scene','shot'].includes(field.target))
+    || new Set(production.customFields.map(field => field.id)).size !== production.customFields.length)) throw problem(400, 'Некорректные дополнительные поля КПП.');
+  if (production?.days !== undefined && (!Array.isArray(production.days) || !production.days.every(day => object(day) && validValues(day.customValues)
+    && (day.crewCall === undefined || validTime(day.crewCall))
+    && (day.scenes === undefined || (Array.isArray(day.scenes) && day.scenes.every(row => object(row) && validValues(row.customValues))))
+    && (day.shots === undefined || (Array.isArray(day.shots) && day.shots.every(row => object(row) && validValues(row.customValues)
+      && (row.timing === undefined || (object(row.timing) && validDuration(row.timing.makeupMinutes) && validDuration(row.timing.setupMinutes) && validTime(row.timing.motor))))))))) throw problem(400, 'Некорректные поля или время съёмочного плана.');
   const bookings = project?.production?.resourceBookings;
   if (bookings !== undefined) {
     const ids = new Set();

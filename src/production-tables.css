@@ -1,0 +1,27 @@
+@media screen {
+  .app .director-panel {min-width:0;max-width:100%;overflow-x:hidden;box-sizing:border-box}
+  .app .director-scene,.horizontal-table-frame {min-width:0;max-width:100%;box-sizing:border-box}
+  .horizontal-table-frame {width:100%}
+  .horizontal-table-frame .director-table-scroll {display:block;width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  .horizontal-table-rail {height:20px;width:100%;max-width:100%;overflow-x:scroll;overflow-y:hidden;scrollbar-width:auto;scrollbar-color:var(--text-muted) var(--surface-input);background:var(--surface-input);overscroll-behavior-x:contain}
+  .horizontal-table-rail:focus-visible,.director-table-scroll:focus-visible {outline:2px solid var(--accent);outline-offset:-2px}
+  .app .director-table th:nth-child(n+9) {width:220px}
+  .app .director-table :is(th,td) {overflow-wrap:anywhere;box-sizing:border-box}
+  .app .production-panel {box-sizing:border-box;overflow-x:hidden}
+  .app .production-panel div:has(>table) {width:100%;max-width:100%;min-width:0;overflow-x:auto;overscroll-behavior-x:contain}
+  .production-fields-editor {padding:20px;margin-bottom:20px;border:1px solid var(--border-color);border-radius:16px;background:var(--surface-panel);color:var(--text-primary);min-width:0}
+  .production-fields-editor h3 {margin:0 0 10px}
+  .production-fields-editor p {font-size:13px;line-height:1.6;color:var(--text-muted)}
+  .production-field-row {display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin-top:12px}
+  .production-field-row>span {align-self:center;min-width:110px;font-size:13px}
+  .production-field-row label {display:grid;gap:6px;font-size:12px;min-width:0;flex:1 1 180px}
+  .production-field-row>input {flex:1 1 220px;min-width:0}
+  .production-field-row :is(input,select) {box-sizing:border-box;width:100%;min-height:40px;padding:8px 10px;color:var(--text-primary);background:var(--surface-input);border:1px solid var(--border-color);border-radius:8px;font:inherit}
+  .shot-timing-fields {display:grid;grid-template-columns:repeat(2,minmax(115px,1fr));gap:12px;min-width:260px}
+  .shot-timing-fields label {display:grid;gap:6px;font-size:12px;line-height:1.5;color:var(--text-primary)}
+  .shot-timing-fields input {box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:8px;color:var(--text-primary);background:var(--surface-input);border:1px solid var(--border-color);border-radius:8px;font:inherit}
+  .shot-timing-fields :is(small,p) {grid-column:1/-1;margin:0;line-height:1.6;font-size:12px;color:var(--text-muted)}
+  .shot-timing-fields .shot-timing-warning {color:var(--warning,var(--text-primary))}
+}
+@media(max-width:700px) {.production-fields-editor{padding:14px}.production-field-row{gap:8px}.horizontal-table-rail{height:24px}}
+@media print {.horizontal-table-rail{display:none!important}}

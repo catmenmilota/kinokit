@@ -1,3 +1,4 @@
+import { productionFields } from './productionFields';
 import type { Project } from './domain';
 import { bookingsForDay, mergeBookingQuantities, validateResourceBookings, type ResourceBooking } from './resourceTracking';
 import { groupDirectorShots, type StoryboardImage } from './director';
@@ -8,13 +9,17 @@ import { fieldTextRuns } from './richTextModel';
 
 export interface ScheduledScene {
   blockId: string; sourceTitle: string; sourceSignature: string; start: string; end: string; notes: string;
+  customValues?: Record<string, string>;
 }
 export interface ScheduledShot {
+  timing?: { makeupMinutes: number; setupMinutes: number; motor: string };
   shotId: string; sourceDescription: string; sourceSignature: string; start: string; end: string; notes: string;
+  customValues?: Record<string, string>;
 }
 export interface LunchSlot { start: string; end: string; notes: string }
 export interface ShootDay {
   id: string; date: string; start: string; end: string; location: string; address: string; notes: string;
+  crewCall?: string;
   scenes: ScheduledScene[]; callOverrides: Record<string, string>; callNotes: string;
   /** Undefined occurs only in old projects, where every catalog item applied to every day. */
   equipment?: DayEquipment[];
@@ -23,7 +28,9 @@ export interface ShootDay {
   locationRentalsMode?: 'day' | 'scenes';
   shots?: ScheduledShot[];
   lunch?: LunchSlot;
+  customValues?: Record<string, string>;
 }
+export interface ProductionCustomField { id: string; name: string; target: 'day' | 'scene' | 'shot' }
 export interface DayEquipment { equipmentId: string; quantity: number }
 export interface DayLocationRental { locationId: string; quantity: number }
 export interface RentalLocation { id: string; name: string; address: string; rate: number }
@@ -37,6 +44,7 @@ export interface CastMember {
 export interface CrewMember { id: string; role: string; name: string; contact: string; call: string; rate: number }
 export interface EquipmentItem { id: string; name: string; quantity: number; rate: number }
 export interface ProductionData {
+  customFields?: ProductionCustomField[];
   resourceBookings?: ResourceBooking[];
   days: ShootDay[]; roster: CastMember[]; crew: CrewMember[]; equipment: EquipmentItem[]; locations?: RentalLocation[];
   budgetItems?: BudgetItem[]; actualExpenses?: ActualExpense[];
@@ -324,6 +332,30 @@ export function shiftHours(start: string, end: string): number {
   if (from === null || to === null) return 0;
   return ((to - from + 1440) % 1440) / 60;
 }
+export function productionCallTime(day: ShootDay, member: CastMember | CrewMember, kind: 'cast' | 'crew'): string {
+  return day.callOverrides[member.id] ?? (kind === 'crew' ? day.crewCall || member.call || day.start : member.call || day.start);
+}
+export function shotWorkMinutes(shot: ScheduledShot): number { return Math.round(shiftHours(shot.start, shot.end) * 60); }
+export function shotEndForDuration(start: string, minutes: number): string {
+  const from = clockMinutes(start);
+  if (from === null || !Number.isInteger(minutes) || minutes < 0 || minutes > 1439) return '';
+  const end = (from + minutes) % 1440;
+  return `${String(Math.floor(end / 60)).padStart(2,'0')}:${String(end % 60).padStart(2,'0')}`;
+}
+export function shotTimingWarning(shot: ScheduledShot): string {
+  if (!shot.timing) return '';
+  const total = shotWorkMinutes(shot), start = clockMinutes(shot.start), motor = clockMinutes(shot.timing.motor);
+  if (start === null || !shot.end || !total) return 'Укажите начало и конец работы над кадром.';
+  if (shot.timing.makeupMinutes + shot.timing.setupMinutes > total) return 'Перегрим и перестройка занимают больше общего времени кадра.';
+  if (motor !== null && (motor - start + 1440) % 1440 >= total) return 'Время «Мотор» должно находиться внутри интервала работы над кадром.';
+  return '';
+}
+export function shotTimingText(shot: ScheduledShot): string {
+  return [`${shot.start || '—'} — ${shot.end || '—'}`,
+    `Перегрим: ${shot.timing?.makeupMinutes ?? '—'} мин.`, `Перестройка: ${shot.timing?.setupMinutes ?? '—'} мин.`,
+    `Мотор: ${shot.timing?.motor || '—'}`, `Всего: ${shot.start && shot.end ? shotWorkMinutes(shot) : '—'} мин.`,
+    shotTimingWarning(shot)].filter(Boolean).join('\n');
+}
 export function getLunchWarning(day: ShootDay): string {
   if (!day.lunch) return '';
   const shiftStart = clockMinutes(day.start);
@@ -417,9 +449,11 @@ function validSceneResources(value: unknown): value is SceneResources[] {
       && new Set(ref.locationRentals.map(item => item.locationId)).size === ref.locationRentals.length)))
     && new Set(value.map(ref => ref.sceneId)).size === value.length;
 }
+const validCustomValues = (value: unknown) => value === undefined || (record(value) && Object.values(value).every(item => typeof item === 'string'));
 export function validateProduction(value: unknown): ProductionData {
   if (!record(value) || !['days', 'roster', 'crew', 'equipment'].every(key => Array.isArray(value[key])))
     throw new Error('Повреждены данные съёмочного плана.');
+  if (value.customFields !== undefined && (!Array.isArray(value.customFields) || !value.customFields.every(field => record(field) && strings(field, ['id', 'name']) && ['day','scene','shot'].includes(String(field.target))) || !uniqueIds(value.customFields as Record<string,unknown>[]))) throw new Error('Повреждены дополнительные поля КПП.');
   const { days, roster, crew, equipment } = value as unknown as ProductionData;
   const locations = (value.locations === undefined ? [] : value.locations) as unknown;
   const sceneResources = value.sceneResources === undefined ? [] : value.sceneResources;
@@ -431,9 +465,10 @@ export function validateProduction(value: unknown): ProductionData {
     throw new Error('В смете и фактических расходах повторяются идентификаторы записей.');
   const ids = new Set<string>();
   const shotIds = new Set<string>();
-  const validDays = days.every(day => record(day) && strings(day, ['id', 'date', 'start', 'end', 'location', 'address', 'notes', 'callNotes'])
+  const validDays = days.every(day => record(day) && strings(day, ['id', 'date', 'start', 'end', 'location', 'address', 'notes', 'callNotes']) && validCustomValues(day.customValues)
+    && (day.crewCall === undefined || (typeof day.crewCall === 'string' && (day.crewCall === '' || clockMinutes(day.crewCall) !== null)))
     && Array.isArray(day.scenes) && day.scenes.every(ref => {
-      if (!record(ref) || !strings(ref, ['blockId', 'sourceTitle', 'sourceSignature', 'start', 'end', 'notes']) || ids.has(ref.blockId as string)) return false;
+      if (!record(ref) || !validCustomValues(ref.customValues) || !strings(ref, ['blockId', 'sourceTitle', 'sourceSignature', 'start', 'end', 'notes']) || ids.has(ref.blockId as string)) return false;
       ids.add(ref.blockId as string); return true;
     }) && record(day.callOverrides) && Object.values(day.callOverrides).every(v => typeof v === 'string')
     && (day.lunch === undefined || (record(day.lunch) && strings(day.lunch, ['start', 'end', 'notes'])))
@@ -446,8 +481,9 @@ export function validateProduction(value: unknown): ProductionData {
       && day.locationRentals.every(ref => record(ref) && typeof ref.locationId === 'string' && !!ref.locationId && amount(ref.quantity))
       && new Set(day.locationRentals.map(ref => ref.locationId)).size === day.locationRentals.length))
     && (day.shots === undefined || (Array.isArray(day.shots) && day.shots.every(ref => {
-      if (!record(ref) || !strings(ref, ['shotId', 'sourceDescription', 'sourceSignature', 'start', 'end', 'notes'])
+      if (!record(ref) || !validCustomValues(ref.customValues) || !strings(ref, ['shotId', 'sourceDescription', 'sourceSignature', 'start', 'end', 'notes'])
         || !ref.shotId || shotIds.has(ref.shotId as string)) return false;
+      if (ref.timing !== undefined && (!record(ref.timing) || !amount(ref.timing.makeupMinutes) || !Number.isInteger(ref.timing.makeupMinutes) || Number(ref.timing.makeupMinutes) > 1439 || !amount(ref.timing.setupMinutes) || !Number.isInteger(ref.timing.setupMinutes) || Number(ref.timing.setupMinutes) > 1439 || typeof ref.timing.motor !== 'string' || (ref.timing.motor !== '' && clockMinutes(ref.timing.motor) === null))) return false;
       shotIds.add(ref.shotId as string); return true;
     }))));
   if (!validDays || !uniqueIds(days as unknown as Record<string, unknown>[])
@@ -479,11 +515,11 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
     const number = data.days.indexOf(day) + 1;
     if (mode === 'calls') {
       sections.push({ heading: 'ВЫЗОВ НА СМЕНУ', kind: 'summary', rows: [
-        ['Общий вызов / начало смены', day.start || 'Не назначено'], ['Смена / дата', `${number} · ${day.date || 'Дата не назначена'}`],
+        ['Вызов группы', day.crewCall || day.start || 'Не назначено'], ['Начало смены', day.start || 'Не назначено'], ['Смена / дата', `${number} · ${day.date || 'Дата не назначена'}`],
         ['Место сбора', day.location || 'Не назначено'], ['Адрес', day.address || 'Не указан'],
         ['Окончание смены', day.end || 'Не назначено'],
       ] });
-      const callTime = (member: CastMember | CrewMember) => day.callOverrides[member.id] ?? (member.call || day.start);
+      const callTime = (member: CastMember | CrewMember) => productionCallTime(day, member, 'character' in member ? 'cast' : 'crew');
       // Chronological call order is for the report only; production assignments remain unchanged.
       const byCall = (a: CastMember | CrewMember, b: CastMember | CrewMember) => (callTime(a) || '99:99').localeCompare(callTime(b) || '99:99');
       sections.push({ heading: 'Вызов актёров', kind: 'calls', header: true, rows: [['Вызов', 'Актёр', 'Персонаж', 'Контакт'],
@@ -494,31 +530,34 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
     }
     if (mode === 'schedule') {
     sections.push({ heading: `День ${number} · ${day.date || 'Дата не назначена'}`, rows: [
-      ['Смена', `${day.start || '—'} — ${day.end || '—'}`], ['Локация', day.location || '—'],
+      ['Смена', `${day.start || '—'} — ${day.end || '—'}`], ['Вызов группы', day.crewCall || day.start || '—'], ['Локация', day.location || '—'],
       ['Адрес', day.address || '—'], ['Примечания', day.notes || '—'],
     ] });
     } else if (day.notes) sections.push({ heading: 'Примечания к смене', rows: [[day.notes]] });
+    const dayFields = productionFields(data, 'day');
+    if (dayFields.length) sections.push({ heading: 'Дополнительные поля смены', rows: dayFields.map(field => [field.name, day.customValues?.[field.id] ?? '']) });
     if (day.lunch) {
       const warning = getLunchWarning(day);
       sections.push({ heading: 'Обед · перерыв для группы', kind: 'break', rows: [['Время перерыва', `${day.lunch.start || '—'} — ${day.lunch.end || '—'}`],
         ['Примечания', day.lunch.notes || '—'], ['Длительность, часов', String(getLunchHours(day))],
         ...(warning ? [['Проверьте время', `${warning} Перерыв не вычтен из рабочего времени.`]] : [])] });
     }
-    sections.push({ heading: 'Сцены', rows: [['№', 'Время', 'Сцена', 'Примечания'], ...day.scenes.map(ref => {
+    const sceneFields = productionFields(data, 'scene'), shotFields = productionFields(data, 'shot');
+    sections.push({ heading: 'Сцены', rows: [['№', 'Время', 'Сцена', 'Примечания', ...sceneFields.map(field => field.name)], ...day.scenes.map(ref => {
       const scene = scenes.find(s => s.blockId === ref.blockId);
       const status = sceneStatus(ref, scenes);
       return [scene ? String(scene.number) : '—', `${ref.start || '—'} — ${ref.end || '—'}`,
-        `${scene?.title ?? ref.sourceTitle}${status === 'deleted' ? ' [удалена из сценария]' : status === 'changed' ? ' [изменена]' : ''}`, ref.notes];
+        `${scene?.title ?? ref.sourceTitle}${status === 'deleted' ? ' [удалена из сценария]' : status === 'changed' ? ' [изменена]' : ''}`, ref.notes, ...sceneFields.map(field => ref.customValues?.[field.id] ?? '')];
     })] });
     if (day.shots?.length) {
-      sections.push({ heading: 'Кадры смены', rows: [['Кадр / описание', 'Исходная сцена', 'Время', 'Крупность / камера', 'Длит., с', 'Примечания'],
+      sections.push({ heading: 'Кадры смены', rows: [['Кадр / описание', 'Исходная сцена', 'Время', 'Крупность / камера', 'Длит., с', 'Примечания', ...shotFields.map(field => field.name)],
         ...day.shots.map(ref => {
           const shot = shots.find(shot => shot.shotId === ref.shotId);
           const status = shotStatus(ref, shots);
           return [`${shot ? `№ ${shot.number}` : '—'}${status === 'deleted' ? ' [кадр удалён]' : status === 'changed' ? ' [кадр изменён]' : ''}\n${shot?.description ?? ref.sourceDescription}`,
-            shot ? `${shot.sceneNumber ? `№ ${shot.sceneNumber} · ` : ''}${shot.sceneTitle}` : '—', `${ref.start || '—'} — ${ref.end || '—'}`,
+            shot ? `${shot.sceneNumber ? `№ ${shot.sceneNumber} · ` : ''}${shot.sceneTitle}` : '—', shotTimingText(ref),
             shot ? [shot.framing, shot.camera, shot.movement].filter(Boolean).join('\n') : '—', shot ? String(shot.duration) : '—',
-            [ref.notes, shot?.sound ? `Звук: ${shot.sound}` : ''].filter(Boolean).join('\n')];
+            [ref.notes, shot?.sound ? `Звук: ${shot.sound}` : ''].filter(Boolean).join('\n'), ...shotFields.map(field => ref.customValues?.[field.id] ?? '')];
         })] });
       sections.push({ heading: 'Хронометраж выбранных кадров', rows: [['Суммарная длительность, секунд', String(getDayShotDuration(day, shots))]] });
     }
@@ -564,12 +603,15 @@ export function productionReport(project: Project, mode: 'schedule' | 'calls', d
       };
       if (section.heading === 'Важные указания для группы') add(0,0,`production:${day.id}:callNotes`,day.callNotes);
       if (section.heading === 'Примечания к смене') add(0,0,`production:${day.id}:notes`,day.notes);
-      if (section.heading.startsWith('День ')) add(3,1,`production:${day.id}:notes`,day.notes);
+      if (section.heading.startsWith('День ')) add(4,1,`production:${day.id}:notes`,day.notes);
       if (section.heading === 'Сцены') day.scenes.forEach((ref,index) => add(index+1,3,`production:${day.id}:${ref.blockId}:notes`,ref.notes));
       if (section.heading === 'Кадры смены') (day.shots ?? []).forEach((ref,index) => {
         const sound = shots.find(shot => shot.shotId === ref.shotId)?.sound;
         add(index+1,5,`production:${day.id}:${ref.shotId}:notes`,ref.notes,sound ? `${ref.notes ? '\n' : ''}Звук: ${sound}` : '');
       });
+      if (section.heading === 'Дополнительные поля смены') dayFields.forEach((field,index) => add(index,1,`production:${day.id}:custom:${field.id}`,day.customValues?.[field.id] ?? ''));
+      if (section.heading === 'Сцены') day.scenes.forEach((ref,row) => sceneFields.forEach((field,column) => add(row+1,column+4,`production:${day.id}:${ref.blockId}:custom:${field.id}`,ref.customValues?.[field.id] ?? '')));
+      if (section.heading === 'Кадры смены') (day.shots ?? []).forEach((ref,row) => shotFields.forEach((field,column) => add(row+1,column+6,`production:${day.id}:${ref.shotId}:custom:${field.id}`,ref.customValues?.[field.id] ?? '')));
       if (section.heading === 'Обед · перерыв для группы' && day.lunch) add(1,1,`production:${day.id}:lunch:notes`,day.lunch.notes);
       if (section.heading === 'Дополнительные статьи смены') (data.budgetItems ?? []).filter(item => item.dayId === day.id).forEach((item,index) => add(index+1,3,`budget:${item.id}:notes`,item.notes,'',`${currency(item.quantity*item.rate)}\n`));
       if (section.heading === 'Фактические расходы смены') (data.actualExpenses ?? []).filter(item => item.dayId === day.id).forEach((item,index) => add(index+1,3,`budget:${item.id}:notes`,item.notes));

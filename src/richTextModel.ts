@@ -55,10 +55,10 @@ export function normalizeProjectTextFormats(project: Project): Project {
     for (const [field,value] of Object.entries(object)) if (typeof value === 'string') fields.set(`${prefix}:${field}`,value);
   };
   for (const day of project.production?.days ?? []) {
-    add(`production:${day.id}`,day);
+    add(`production:${day.id}`,day); add(`production:${day.id}:custom`,day.customValues);
     if(day.lunch) add(`production:${day.id}:lunch`,day.lunch);
-    for(const ref of day.scenes) add(`production:${day.id}:${ref.blockId}`,ref);
-    for(const ref of day.shots ?? []) add(`production:${day.id}:${ref.shotId}`,ref);
+    for(const ref of day.scenes) { add(`production:${day.id}:${ref.blockId}`,ref); add(`production:${day.id}:${ref.blockId}:custom`,ref.customValues); }
+    for(const ref of day.shots ?? []) { add(`production:${day.id}:${ref.shotId}`,ref); add(`production:${day.id}:${ref.shotId}:custom`,ref.customValues); }
   }
   for(const item of [...(project.production?.budgetItems ?? []),...(project.production?.actualExpenses ?? [])]) add(`budget:${item.id}`,item);
   for(const shot of project.director?.shots ?? []) { add(`director:${shot.id}`,shot); add(`director:${shot.id}:cell`,shot.cells); }
